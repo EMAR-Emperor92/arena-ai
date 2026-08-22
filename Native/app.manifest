@@ -7,9 +7,9 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">
     <security>
       <requestedPrivileges xmlns="urn:schemas-microsoft-com:asm.v3">
-        <!-- Runs as a normal user so it always opens instantly.
-             Elevation (UAC) is requested only when a firewall change is applied. -->
-        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+        <!-- Always run with administrator rights so the app can read all system
+             files/registry and apply firewall rules. Windows shows UAC on launch. -->
+        <requestedExecutionLevel level="requireAdministrator" uiAccess="false"/>
       </requestedPrivileges>
     </security>
   </trustInfo>

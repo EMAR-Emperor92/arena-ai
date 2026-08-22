@@ -33,19 +33,10 @@ zig c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -O2 -w ^
 del /Q Native\payload.exe >nul 2>nul
 if errorlevel 1 goto :fail
 
-echo == Building keygen (developer tool) ==
-if not exist tools mkdir tools
-zig c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,console -O2 -w ^
-    Native\keygen.cpp ^
-    -luser32 -lkernel32 ^
-    -o tools\ConnectWifi-Keygen.exe
-if errorlevel 1 goto :fail
-
 echo.
 echo [OK] Done:
 echo   release\ConnectWifi.exe
 echo   release\ConnectWifi-Setup.exe
-echo   tools\ConnectWifi-Keygen.exe
 pause
 endlocal
 exit /b 0

@@ -1,7 +1,6 @@
 // کانکت وایفای (Connect Wifi) — native Win32 application (no .NET, no console).
 // High-performance edition: parallel multi-source scanning, virtualized (owner-data)
-// list view, bounded icon cache, on-disk scan cache, smart RAM usage and a
-// signed offline license system (HMAC-SHA256).
+// list view, lazy icon loading, on-disk scan cache and smart RAM usage.
 
 #define WINVER 0x0A00
 #define _WIN32_WINNT 0x0A00
@@ -29,8 +28,6 @@
 #include <cmath>
 #include <climits>
 
-#include "license_common.h"
-
 // ---------------------------------------------------------------------------
 // AppInfo
 // ---------------------------------------------------------------------------
@@ -48,7 +45,6 @@ struct AppInfo
 // ---------------------------------------------------------------------------
 enum {
     IDC_REFRESH = 100,
-    IDC_LICENSE = 118,
     IDC_TAB_GAMES = 101,
     IDC_TAB_PROGRAMS = 102,
     IDC_SEARCH = 103,
@@ -64,20 +60,13 @@ enum {
     IDC_LOGO = 113,
     IDC_TITLE = 114,
     IDC_SUBTITLE = 115,
-    // license dialog
-    IDC_LIC_EDIT = 120,
-    IDC_LIC_OK = 121,
-    IDC_LIC_SKIP = 122,
-    IDC_LIC_MSG = 123,
 };
 
 #define WM_APP_SCAN_DONE (WM_APP + 1)
-#define WM_APP_SHOW_LICENSE (WM_APP + 2)
 
 #define MAIN_CLASS   L"ConnectWifiMainWnd"
 #define PILL_CLASS   L"ConnectWifiPillTab"
 #define TOGGLE_CLASS L"ConnectWifiToggle"
-#define LIC_CLASS    L"ConnectWifiLicDlg"
 
 // ---------------------------------------------------------------------------
 // Globals
@@ -99,7 +88,7 @@ static HFONT g_fTitle = nullptr, g_fSub = nullptr, g_fBody = nullptr, g_fTab = n
 static HBRUSH g_bBg = nullptr, g_bPanel = nullptr, g_bCard = nullptr;
 static HIMAGELIST g_il = nullptr;
 
-static HWND g_main, g_list, g_search, g_toggle, g_refresh, g_licBtn;
+static HWND g_main, g_list, g_search, g_toggle, g_refresh;
 static HWND g_icon, g_name, g_meta, g_state, g_status;
 static HWND g_tabGames, g_tabPrograms, g_btnOpen, g_btnChoose;
 static HWND g_logo, g_title, g_subtitle;
@@ -109,12 +98,9 @@ static int g_cat = 0;
 static int g_selectedRow = -1;
 static int g_selectedApp = -1;
 static bool g_scanning = false;
-static bool g_eval = true; // evaluation mode until a valid license is present
 
 static std::vector<AppInfo> g_apps;
 static std::vector<int> g_view; // indexes into g_apps, filtered + sorted
-
-static lic::LicenseInfo g_license;
 
 // ---------------------------------------------------------------------------
 // AppInfo + small utilities
@@ -176,6 +162,15 @@ static int Msg(HWND h, const std::wstring& text, const std::wstring& title, UINT
     return MessageBoxW(h, text.c_str(), title.c_str(), flags | MB_RTLREADING | MB_RIGHT);
 }
 
+static std::string WideToUtf8(const std::wstring& w)
+{
+    if (w.empty()) return "";
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), nullptr, 0, nullptr, nullptr);
+    std::string s(n, '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &s[0], n, nullptr, nullptr);
+    return s;
+}
+
 // ---------------------------------------------------------------------------
 // Logging (lightweight diagnostics)
 // ---------------------------------------------------------------------------
@@ -192,7 +187,7 @@ static void AppendUtf8File(const std::wstring& path, const std::wstring& text)
     HANDLE h = CreateFileW(path.c_str(), FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE,
                            nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return;
-    std::string u8 = lic::WideToUtf8(text);
+    std::string u8 = WideToUtf8(text);
     DWORD w = 0;
     WriteFile(h, u8.data(), (DWORD)u8.size(), &w, nullptr);
     CloseHandle(h);
@@ -455,9 +450,18 @@ static std::vector<AppInfo> ScanUninstall(HKEY root, const wchar_t* sub)
                 a.exePath = ParseDisplayIcon(ReadValueStr(k, L"DisplayIcon"));
                 if (a.exePath.empty())
                 {
-                    // try UninstallString / QuietUninstallString
+                    // fall back to the uninstall command line
                     std::wstring us = ReadValueStr(k, L"UninstallString");
                     a.exePath = ParseDisplayIcon(us);
+                }
+                // drop non-executable / relative / MSI-engine targets
+                if (!a.exePath.empty())
+                {
+                    std::wstring low = wlower(a.exePath);
+                    if (low.find(L".exe") == std::wstring::npos ||
+                        a.exePath.find(L'\\') == std::wstring::npos ||
+                        wcontains(low, L"msiexec"))
+                        a.exePath.clear();
                 }
                 a.source = L"رجیستری";
                 a.isGame = false;
@@ -482,6 +486,7 @@ static std::wstring ResolveLnk(const std::wstring& path)
     {
         if (SUCCEEDED(pf->Load(path.c_str(), STGM_READ)))
         {
+            psl->Resolve(nullptr, SLR_NO_UI | SLR_ANY_MATCH);
             wchar_t target[MAX_PATH];
             WIN32_FIND_DATAW fd;
             if (SUCCEEDED(psl->GetPath(target, MAX_PATH, &fd, SLGP_RAWPATH)))
@@ -745,6 +750,28 @@ static void Dedupe(std::vector<AppInfo>& apps)
     apps = std::move(out);
 }
 
+// make sure every entry points to a real .exe (else locate it in the install dir)
+static void ValidateExePaths(std::vector<AppInfo>& apps)
+{
+    for (auto& a : apps)
+    {
+        bool ok = false;
+        if (!a.exePath.empty())
+        {
+            std::wstring low = wlower(a.exePath);
+            if (low.find(L".exe") != std::wstring::npos &&
+                GetFileAttributesW(a.exePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+                ok = true;
+        }
+        if (!ok && !a.installLocation.empty())
+        {
+            std::wstring found = FindMainExe(a.installLocation, a.name);
+            if (!found.empty()) { a.exePath = found; ok = true; }
+        }
+        if (!ok) a.exePath.clear();
+    }
+}
+
 static std::vector<AppInfo> ScanAll()
 {
     std::vector<AppInfo> r[7];
@@ -771,6 +798,7 @@ static std::vector<AppInfo> ScanAll()
     for (auto& a : all)
         if (!a.isGame) a.isGame = LooksLikeGame(a);
 
+    ValidateExePaths(all);
     Dedupe(all);
     return all;
 }
@@ -807,7 +835,7 @@ static void SaveCache(const std::vector<AppInfo>& apps)
         text += L"\n";
     }
 
-    std::string u8 = lic::WideToUtf8(text);
+    std::string u8 = WideToUtf8(text);
     HANDLE h = CreateFileW(CachePath().c_str(), GENERIC_WRITE, 0, nullptr,
                            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -1069,281 +1097,6 @@ static bool FirewallSetBlocked(const std::wstring& exe, bool blocked)
 }
 
 // ---------------------------------------------------------------------------
-// On-demand elevation (UAC only when a firewall change is needed)
-// ---------------------------------------------------------------------------
-static std::wstring PendingPath() { wchar_t t[MAX_PATH]; GetTempPathW(MAX_PATH, t); return std::wstring(t) + L"connectwifi_pending.bin"; }
-static std::wstring ResultPath()  { wchar_t t[MAX_PATH]; GetTempPathW(MAX_PATH, t); return std::wstring(t) + L"connectwifi_result.bin"; }
-
-static void WritePending(const std::wstring& exe, bool block)
-{
-    HANDLE h = CreateFileW(PendingPath().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return;
-    DWORD action = block ? 1 : 0;
-    DWORD w = 0;
-    WriteFile(h, &action, sizeof(action), &w, nullptr);
-    WriteFile(h, exe.c_str(), (DWORD)((exe.size() + 1) * sizeof(wchar_t)), &w, nullptr);
-    CloseHandle(h);
-}
-
-static bool ReadPending(std::wstring& exe, bool& block)
-{
-    HANDLE h = CreateFileW(PendingPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    DWORD sz = GetFileSize(h, nullptr);
-    if (sz < 4) { CloseHandle(h); return false; }
-    std::vector<char> buf(sz);
-    DWORD rd = 0;
-    ReadFile(h, buf.data(), sz, &rd, nullptr);
-    CloseHandle(h);
-
-    DWORD action = 0;
-    memcpy(&action, buf.data(), 4);
-    block = action != 0;
-    int chars = (int)((sz - 4) / sizeof(wchar_t));
-    exe.assign((wchar_t*)(buf.data() + 4), chars > 0 ? chars - 1 : 0);
-    return true;
-}
-
-static void WriteResult(bool ok, const std::wstring& msg)
-{
-    HANDLE h = CreateFileW(ResultPath().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return;
-    DWORD v = ok ? 1 : 0, w = 0;
-    WriteFile(h, &v, sizeof(v), &w, nullptr);
-    WriteFile(h, msg.c_str(), (DWORD)((msg.size() + 1) * sizeof(wchar_t)), &w, nullptr);
-    CloseHandle(h);
-}
-
-static bool ReadResult(std::wstring& msg)
-{
-    HANDLE h = CreateFileW(ResultPath().c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (h == INVALID_HANDLE_VALUE) return false;
-    DWORD sz = GetFileSize(h, nullptr);
-    if (sz < 4) { CloseHandle(h); return false; }
-    std::vector<char> buf(sz);
-    DWORD rd = 0;
-    ReadFile(h, buf.data(), sz, &rd, nullptr);
-    CloseHandle(h);
-    DWORD ok = 0;
-    memcpy(&ok, buf.data(), 4);
-    int chars = (int)((sz - 4) / sizeof(wchar_t));
-    msg.assign((wchar_t*)(buf.data() + 4), chars > 0 ? chars - 1 : 0);
-    DeleteFileW(ResultPath().c_str());
-    return ok != 0;
-}
-
-// runs elevated (called with --apply-pending)
-static int ApplyPendingElevated()
-{
-    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    std::wstring exe; bool block = false;
-    if (!ReadPending(exe, block))
-    {
-        WriteResult(false, L"اطلاعات درخواست یافت نشد.");
-        CoUninitialize();
-        return 1;
-    }
-    bool ok = FirewallSetBlocked(exe, block);
-    DeleteFileW(PendingPath().c_str());
-    WriteResult(ok, ok ? L"اعمال شد." : L"خطا در اعمال قانون فایروال.");
-    CoUninitialize();
-    return ok ? 0 : 1;
-}
-
-// applies a firewall change; elevates on demand and waits for completion
-static bool FirewallApply(const std::wstring& exe, bool block, std::wstring& msg)
-{
-    if (IsUserAnAdmin())
-    {
-        bool ok = FirewallSetBlocked(exe, block);
-        msg = ok ? L"اعمال شد." : L"خطا در اعمال قانون فایروال.";
-        return ok;
-    }
-
-    WritePending(exe, block);
-    wchar_t self[MAX_PATH];
-    GetModuleFileNameW(g_hInst, self, MAX_PATH);
-
-    SHELLEXECUTEINFOW sei;
-    ZeroMemory(&sei, sizeof(sei));
-    sei.cbSize = sizeof(sei);
-    sei.fMask = SEE_MASK_NOCLOSEPROCESS;
-    sei.lpVerb = L"runas";
-    sei.lpFile = self;
-    sei.lpParameters = L"--apply-pending";
-    sei.nShow = SW_HIDE;
-
-    if (!ShellExecuteExW(&sei))
-    {
-        msg = L"اجازه‌ی مدیریت داده نشد.";
-        return false;
-    }
-    if (sei.hProcess)
-    {
-        WaitForSingleObject(sei.hProcess, 20000);
-        CloseHandle(sei.hProcess);
-    }
-    return ReadResult(msg);
-}
-
-// ---------------------------------------------------------------------------
-// License storage + dialog
-// ---------------------------------------------------------------------------
-static void LicenseSave(const std::wstring& key)
-{
-    HKEY k;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\ConnectWifi\\License", 0, nullptr, 0,
-                        KEY_WRITE, nullptr, &k, nullptr) == ERROR_SUCCESS)
-    {
-        RegSetValueExW(k, L"Key", 0, REG_SZ, (const BYTE*)key.c_str(),
-                       (DWORD)((key.size() + 1) * sizeof(wchar_t)));
-        RegCloseKey(k);
-    }
-}
-
-static void LicenseLoad()
-{
-    std::wstring key = RegReadStr(HKEY_CURRENT_USER, L"Software\\ConnectWifi\\License", L"Key");
-    if (key.empty()) { g_license = lic::LicenseInfo(); return; }
-    g_license = lic::VerifyLicense(key);
-}
-
-static bool g_licClosed = false;
-static bool g_licResult = false;
-static HWND g_licDlg = nullptr, g_licEdit = nullptr, g_licMsg = nullptr;
-
-static LRESULT CALLBACK LicWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
-{
-    switch (msg)
-    {
-    case WM_CREATE:
-    {
-        g_licEdit = CreateWindowExW(WS_EX_LAYOUTRTL, L"EDIT", L"",
-                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_UPPERCASE,
-                                    20, 90, 400, 30, h, (HMENU)IDC_LIC_EDIT, g_hInst, nullptr);
-        SendMessageW(g_licEdit, WM_SETFONT, (WPARAM)g_fBody, TRUE);
-
-        g_licMsg = CreateWindowExW(WS_EX_LAYOUTRTL, L"STATIC", L"",
-                                   WS_CHILD | WS_VISIBLE | SS_RIGHT,
-                                   20, 130, 400, 24, h, (HMENU)IDC_LIC_MSG, g_hInst, nullptr);
-        SendMessageW(g_licMsg, WM_SETFONT, (WPARAM)g_fSmall, TRUE);
-
-        HWND ok = CreateWindowExW(WS_EX_LAYOUTRTL, L"BUTTON", L"فعال‌سازی",
-                                  WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                  300, 170, 120, 34, h, (HMENU)IDC_LIC_OK, g_hInst, nullptr);
-        SendMessageW(ok, WM_SETFONT, (WPARAM)g_fTab, TRUE);
-        HWND skip = CreateWindowExW(WS_EX_LAYOUTRTL, L"BUTTON", L"ادامه با نسخه ارزیابی",
-                                    WS_CHILD | WS_VISIBLE | WS_TABSTOP,
-                                    130, 170, 160, 34, h, (HMENU)IDC_LIC_SKIP, g_hInst, nullptr);
-        SendMessageW(skip, WM_SETFONT, (WPARAM)g_fTab, TRUE);
-        return 0;
-    }
-    case WM_COMMAND:
-    {
-        int id = LOWORD(w);
-        if (id == IDC_LIC_OK)
-        {
-            std::wstring key = GetEditText(g_licEdit);
-            lic::LicenseInfo li = lic::VerifyLicense(key);
-            if (!li.valid)
-            {
-                SetWindowTextW(g_licMsg, L"کلید نامعتبر است.");
-                return 0;
-            }
-            if (li.expired)
-            {
-                SetWindowTextW(g_licMsg, L"این کلید منقضی شده است.");
-                return 0;
-            }
-            LicenseSave(key);
-            g_license = li;
-            g_licResult = true;
-            DestroyWindow(h);
-            return 0;
-        }
-        if (id == IDC_LIC_SKIP)
-        {
-            g_licResult = false;
-            DestroyWindow(h);
-            return 0;
-        }
-        return 0;
-    }
-    case WM_CTLCOLORSTATIC:
-    {
-        HDC dc = (HDC)w;
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, C_TEXT);
-        return (LRESULT)g_bBg;
-    }
-    case WM_CTLCOLOREDIT:
-    {
-        HDC dc = (HDC)w;
-        SetBkColor(dc, C_CARD);
-        SetTextColor(dc, C_TEXT);
-        return (LRESULT)g_bCard;
-    }
-    case WM_ERASEBKGND:
-    {
-        RECT rc; GetClientRect(h, &rc);
-        FillRect((HDC)w, &rc, g_bBg);
-        HBRUSH panel = CreateSolidBrush(C_PANEL);
-        HPEN pen = CreatePen(PS_SOLID, 1, C_BORDER);
-        HGDIOBJ ob = SelectObject((HDC)w, panel), op = SelectObject((HDC)w, pen);
-        RoundRect((HDC)w, 15, 15, rc.right - 15, rc.bottom - 15, 12, 12);
-        SelectObject((HDC)w, ob); SelectObject((HDC)w, op);
-        DeleteObject(panel); DeleteObject(pen);
-
-        SetBkMode((HDC)w, TRANSPARENT);
-        SetTextColor((HDC)w, C_TEXT);
-        RECT r = { 20, 20, rc.right - 20, 60 };
-        DrawTextW((HDC)w, L"برای فعال‌سازی کامل برنامه، کلید مجوز را وارد کنید.", -1, &r, DT_RIGHT | DT_WORDBREAK | DT_RTLREADING);
-        return 1;
-    }
-    case WM_CLOSE:
-        g_licResult = false;
-        DestroyWindow(h);
-        return 0;
-    case WM_DESTROY:
-        g_licClosed = true;
-        return 0;
-    }
-    return DefWindowProcW(h, msg, w, l);
-}
-
-static bool RunLicenseDialog(HWND parent)
-{
-    g_licClosed = false;
-    g_licResult = false;
-
-    g_licDlg = CreateWindowExW(0, LIC_CLASS, L"ثبت مجوز",
-                               WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-                               CW_USEDEFAULT, CW_USEDEFAULT, 460, 230,
-                               parent, nullptr, g_hInst, nullptr);
-    if (!g_licDlg) return false;
-
-    RECT rc; GetWindowRect(g_licDlg, &rc);
-    int w = rc.right - rc.left, h = rc.bottom - rc.top;
-    int sx = GetSystemMetrics(SM_CXSCREEN), sy = GetSystemMetrics(SM_CYSCREEN);
-    SetWindowPos(g_licDlg, nullptr, (sx - w) / 2, (sy - h) / 2, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-
-    ShowWindow(g_licDlg, SW_SHOW);
-    UpdateWindow(g_licDlg);
-
-    MSG m;
-    while (!g_licClosed && GetMessageW(&m, nullptr, 0, 0))
-    {
-        if (!IsDialogMessageW(g_licDlg, &m))
-        {
-            TranslateMessage(&m);
-            DispatchMessageW(&m);
-        }
-    }
-    g_licDlg = nullptr;
-    return g_licResult;
-}
-
-// ---------------------------------------------------------------------------
 // GDI helpers
 // ---------------------------------------------------------------------------
 struct BufferedDC
@@ -1588,27 +1341,6 @@ static LRESULT CALLBACK ToggleWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
 // ---------------------------------------------------------------------------
 static void SetText(HWND h, const std::wstring& t) { SetWindowTextW(h, t.c_str()); }
 
-static void UpdateLicenseUi()
-{
-    g_eval = !g_license.valid || g_license.expired;
-    if (g_licBtn)
-    {
-        PillSetText(g_licBtn, g_eval ? L"ثبت مجوز" : L"مجوز فعال");
-    }
-    if (g_subtitle)
-    {
-        if (g_eval)
-            SetText(g_subtitle, L"نسخه ارزیابی — برای استفاده کامل، مجوز وارد کنید");
-        else
-        {
-            std::wstring t = L"مجوز فعال";
-            t += g_license.edition == 1 ? L" — نسخه حرفه‌ای" : L" — نسخه استاندارد";
-            if (!g_license.name.empty()) t += L" — " + g_license.name;
-            SetText(g_subtitle, t);
-        }
-    }
-}
-
 static void UpdateStatus(const std::wstring& t) { if (g_status) SetText(g_status, t); }
 
 static void Layout(HWND h)
@@ -1622,7 +1354,6 @@ static void Layout(HWND h)
     MoveWindow(g_title, W - M - S(46) - S(12) - S(560), M - S(2), S(560), S(30), TRUE);
     MoveWindow(g_subtitle, W - M - S(46) - S(12) - S(680), M + S(28), S(680), S(24), TRUE);
     MoveWindow(g_refresh, M, M + S(4), S(130), S(38), TRUE);
-    MoveWindow(g_licBtn, M + S(142), M + S(4), S(130), S(38), TRUE);
 
     int tabsY = M + S(66);
     MoveWindow(g_tabGames, W - M - S(150), tabsY, S(142), S(40), TRUE);
@@ -1654,15 +1385,10 @@ static void Layout(HWND h)
     MoveWindow(g_status, M, H - statusH, W - 2 * M, statusH, TRUE);
 }
 
-// icon loading with bounded cache (smart memory: max 512 cached icons)
-struct IconSlot { std::wstring key; HICON icon; };
-static std::vector<IconSlot> g_iconCache;
-
-static int LoadIconFor(AppInfo& a)
+// lazy icon loading: each AppInfo owns its icon; loaded only when its row is drawn.
+static HICON LoadIconFor(AppInfo& a)
 {
-    if (a.hIcon) return 0;
-    for (const auto& s : g_iconCache)
-        if (s.key == a.exePath) { a.hIcon = s.icon; a.iconIndex = 0; return 0; }
+    if (a.hIcon) return a.hIcon;
 
     SHFILEINFOW fi;
     ZeroMemory(&fi, sizeof(fi));
@@ -1678,14 +1404,7 @@ static int LoadIconFor(AppInfo& a)
                        SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES);
         a.hIcon = fi.hIcon;
     }
-
-    if (g_iconCache.size() >= 512)
-    {
-        DestroyIcon(g_iconCache.front().icon);
-        g_iconCache.erase(g_iconCache.begin());
-    }
-    g_iconCache.push_back({ a.exePath, a.hIcon });
-    return 0;
+    return a.hIcon;
 }
 
 static void UpdateDetails();
@@ -1729,8 +1448,6 @@ static void UpdateStats()
 
     std::wstring st = std::to_wstring(games) + L" بازی و " + std::to_wstring(programs) +
                       L" برنامه پیدا شد  •  " + std::to_wstring(blocked) + L" مورد مسدود";
-    if (!IsUserAnAdmin())
-        st += L"  •  اجرا با دسترسی عادی (UAC هنگام مسدودسازی)";
     UpdateStatus(st);
 }
 
@@ -1794,18 +1511,6 @@ static void ApplyToggle()
     int ai = g_selectedApp;
     AppInfo& a = g_apps[ai];
 
-    if (g_eval)
-    {
-        Msg(g_main, L"برای مسدودسازی دسترسی اینترنت به مجوز نیاز است.\nکلید مجوز را وارد کنید.",
-            L"نسخه ارزیابی", MB_OK | MB_ICONINFORMATION);
-        if (RunLicenseDialog(g_main))
-        {
-            UpdateLicenseUi();
-            if (g_eval) { ToggleSetOn(g_toggle, !a.blocked, true); return; }
-        }
-        else { ToggleSetOn(g_toggle, !a.blocked, true); return; }
-    }
-
     bool allow = ToggleIsOn(g_toggle);
     if (allow && a.exePath.empty()) return;
 
@@ -1830,12 +1535,12 @@ static void ApplyToggle()
     }
 
     UpdateStatus(L"در حال اعمال…");
-    std::wstring msg;
-    bool ok = FirewallApply(a.exePath, !allow, msg);
+    bool ok = FirewallSetBlocked(a.exePath, !allow);
     if (!ok)
     {
         ToggleSetOn(g_toggle, !a.blocked, true);
-        Msg(g_main, msg, L"خطا", MB_OK | MB_ICONERROR);
+        Msg(g_main, L"خطا در اعمال قانون فایروال. مطمئن شوید برنامه با دسترسی مدیر اجرا شده است.",
+            L"خطا", MB_OK | MB_ICONERROR);
         return;
     }
     a.blocked = !allow;
@@ -1886,12 +1591,15 @@ static void ChooseExe()
 // ---------------------------------------------------------------------------
 static void CleanupIcons()
 {
-    for (auto& s : g_iconCache)
-        if (s.icon) DestroyIcon(s.icon);
-    g_iconCache.clear();
-    for (auto& a : g_apps) { a.hIcon = nullptr; a.iconIndex = -1; }
+    for (auto& a : g_apps)
+    {
+        if (a.hIcon) DestroyIcon(a.hIcon);
+        a.hIcon = nullptr;
+        a.iconIndex = -1;
+    }
     g_apps.clear();
     if (g_il) { ImageList_Destroy(g_il); g_il = nullptr; }
+    if (g_icon) SendMessageW(g_icon, STM_SETICON, 0, 0);
 }
 
 static DWORD WINAPI ScanThread(LPVOID param)
@@ -1942,15 +1650,12 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         g_title = CreateWindowW(L"STATIC", L"کانکت وایفای", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_NOPREFIX, 0, 0, 0, 0, h, (HMENU)IDC_TITLE, g_hInst, nullptr);
         SendMessageW(g_title, WM_SETFONT, (WPARAM)g_fTitle, TRUE);
 
-        g_subtitle = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_NOPREFIX, 0, 0, 0, 0, h, (HMENU)IDC_SUBTITLE, g_hInst, nullptr);
+        g_subtitle = CreateWindowW(L"STATIC", L"بررسی بازی‌ها و برنامه‌های نصب‌شده و کنترل دسترسی اینترنت هرکدام", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_NOPREFIX, 0, 0, 0, 0, h, (HMENU)IDC_SUBTITLE, g_hInst, nullptr);
         SendMessageW(g_subtitle, WM_SETFONT, (WPARAM)g_fSub, TRUE);
 
         g_refresh = CreateWindowW(PILL_CLASS, L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, h, (HMENU)IDC_REFRESH, g_hInst, nullptr);
         PillSetButtonStyle(g_refresh);
         PillSetText(g_refresh, L"بروزرسانی");
-
-        g_licBtn = CreateWindowW(PILL_CLASS, L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, h, (HMENU)IDC_LICENSE, g_hInst, nullptr);
-        PillSetButtonStyle(g_licBtn);
 
         g_tabGames = CreateWindowW(PILL_CLASS, L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, h, (HMENU)IDC_TAB_GAMES, g_hInst, nullptr);
         g_tabPrograms = CreateWindowW(PILL_CLASS, L"", WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, h, (HMENU)IDC_TAB_PROGRAMS, g_hInst, nullptr);
@@ -2011,25 +1716,15 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         PillSetText(g_tabGames, L"بازی‌ها");
         PillSetText(g_tabPrograms, L"برنامه‌ها");
 
-        LicenseLoad();
-        UpdateLicenseUi();
-
         // fast startup: show cached results immediately, then refresh in background
         g_apps = LoadCache();
         Layout(h);
         RebuildView();
         StartScan(g_apps.empty() ? false : true);
 
-        if (g_eval)
-            PostMessageW(h, WM_APP_SHOW_LICENSE, 0, 0);
-
-        LogLine(L"app started; eval=" + std::wstring(g_eval ? L"1" : L"0"));
+        LogLine(L"app started");
         return 0;
     }
-
-    case WM_APP_SHOW_LICENSE:
-        if (RunLicenseDialog(h)) UpdateLicenseUi();
-        return 0;
 
     case WM_SIZE:
         Layout(h);
@@ -2069,9 +1764,6 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         switch (id)
         {
         case IDC_REFRESH: StartScan(false); return 0;
-        case IDC_LICENSE:
-            if (RunLicenseDialog(h)) UpdateLicenseUi();
-            return 0;
         case IDC_TAB_GAMES:
             PillSetSelected(g_tabGames, true);
             PillSetSelected(g_tabPrograms, false);
@@ -2125,10 +1817,10 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
             }
             if (di->item.mask & LVIF_IMAGE)
             {
-                if (a.iconIndex < 0 && !a.exePath.empty())
+                if (a.iconIndex < 0)
                 {
-                    LoadIconFor(a);
-                    a.iconIndex = ImageList_AddIcon(g_il, a.hIcon);
+                    HICON ic = LoadIconFor(a);
+                    if (ic) a.iconIndex = ImageList_AddIcon(g_il, ic);
                 }
                 di->item.iImage = a.iconIndex;
             }
@@ -2145,10 +1837,10 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
                 int ai = g_view[r];
                 if (ai < 0 || ai >= (int)g_apps.size()) continue;
                 AppInfo& a = g_apps[ai];
-                if (a.iconIndex < 0 && !a.exePath.empty())
+                if (a.iconIndex < 0)
                 {
-                    LoadIconFor(a);
-                    a.iconIndex = ImageList_AddIcon(g_il, a.hIcon);
+                    HICON ic = LoadIconFor(a);
+                    if (ic) a.iconIndex = ImageList_AddIcon(g_il, ic);
                 }
             }
             return 0;
@@ -2227,20 +1919,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 {
     g_hInst = hInst;
 
-    // elevated helper path (no window, no console)
-    int argc = 0;
-    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (argv)
-    {
-        for (int i = 1; i < argc; i++)
-            if (!lstrcmpW(argv[i], L"--apply-pending"))
-            {
-                LocalFree(argv);
-                return ApplyPendingElevated();
-            }
-        LocalFree(argv);
-    }
-
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
     INITCOMMONCONTROLSEX icc;
@@ -2263,10 +1941,6 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 
     wc.lpfnWndProc = ToggleWndProc;
     wc.lpszClassName = TOGGLE_CLASS;
-    RegisterClassExW(&wc);
-
-    wc.lpfnWndProc = LicWndProc;
-    wc.lpszClassName = LIC_CLASS;
     RegisterClassExW(&wc);
 
     wc.lpfnWndProc = MainWndProc;
