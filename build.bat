@@ -4,7 +4,7 @@ chcp 65001 >nul
 cd /d "%~dp0"
 
 echo ============================================
-echo   Arena Game Manager - Build (Windows EXE)
+echo   Connect Wifi (کانکت وایفای) - Build (Windows EXE)
 echo ============================================
 echo.
 
@@ -32,6 +32,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo [OK] Done! Output: release\ArenaGameManager.exe
+echo [OK] Done! Output: release\ConnectWifi.exe
 pause
 endlocal

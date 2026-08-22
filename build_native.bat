@@ -18,7 +18,7 @@ echo Cross-compiling Windows EXE (x86_64)...
 zig c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -O2 -w ^
     Native\main.cpp Native\app.res ^
     -lole32 -loleaut32 -lshell32 -lcomctl32 -ladvapi32 -lcomdlg32 -lgdi32 -luser32 -lkernel32 ^
-    -o release\ArenaGameManager.exe
+    -o release\ConnectWifi.exe
 
 if errorlevel 1 (
     echo [!] Build failed.
@@ -27,6 +27,6 @@ if errorlevel 1 (
 )
 
 echo.
-echo [OK] Done: release\ArenaGameManager.exe
+echo [OK] Done: release\ConnectWifi.exe
 pause
 endlocal

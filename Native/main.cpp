@@ -1,4 +1,4 @@
-// Arena Game Manager — native Win32 application (no .NET, no console window).
+// کانکت وایفای (Connect Wifi) — native Win32 application (no .NET, no console window).
 // Scans installed programs & games, lists them in two sections, and controls
 // per-app internet access through the Windows Firewall COM API (never via cmd).
 
@@ -742,7 +742,7 @@ static bool FirewallSetBlocked(const std::wstring& exe, bool blocked)
         else
         {
             DispPutString(rule, L"Name", name);
-            DispPutString(rule, L"Description", L"Arena Game Manager - block internet access");
+            DispPutString(rule, L"Description", L"Connect Wifi - block internet access");
             DispPutString(rule, L"ApplicationName", exe);
             DispPutLong(rule, L"Protocol", 256);      // ANY
             DispPutLong(rule, L"Action", 0);          // BLOCK
@@ -1372,7 +1372,7 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         g_logo = CreateWindowW(L"STATIC", L"", WS_CHILD | WS_VISIBLE | SS_ICON, 0, 0, 0, 0, h, (HMENU)IDC_LOGO, g_hInst, nullptr);
         SendMessageW(g_logo, STM_SETICON, (WPARAM)LoadImageW(g_hInst, MAKEINTRESOURCEW(1), IMAGE_ICON, S(40), S(40), LR_DEFAULTCOLOR), 0);
 
-        g_title = CreateWindowW(L"STATIC", L"Arena Game Manager", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_NOPREFIX, 0, 0, 0, 0, h, (HMENU)IDC_TITLE, g_hInst, nullptr);
+        g_title = CreateWindowW(L"STATIC", L"کانکت وایفای", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_NOPREFIX, 0, 0, 0, 0, h, (HMENU)IDC_TITLE, g_hInst, nullptr);
         SendMessageW(g_title, WM_SETFONT, (WPARAM)g_fTitle, TRUE);
 
         g_subtitle = CreateWindowW(L"STATIC", L"بازی‌ها و برنامه‌های نصب‌شده را ببین و دسترسی اینترنت هرکدام را کنترل کن", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_NOPREFIX, 0, 0, 0, 0, h, (HMENU)IDC_SUBTITLE, g_hInst, nullptr);
@@ -1620,7 +1620,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
     wc.hIconSm = LoadIconW(hInst, MAKEINTRESOURCEW(1));
     RegisterClassExW(&wc);
 
-    g_main = CreateWindowExW(0, MAIN_CLASS, L"Arena Game Manager", WS_OVERLAPPEDWINDOW,
+    g_main = CreateWindowExW(0, MAIN_CLASS, L"کانکت وایفای", WS_OVERLAPPEDWINDOW,
                              CW_USEDEFAULT, CW_USEDEFAULT, S(1120), S(760),
                              nullptr, nullptr, hInst, nullptr);
     if (!g_main) return 1;

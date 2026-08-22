@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds Arena Game Manager (native Win32) into a Windows .exe using Zig.
+# Builds کانکت وایفای (Connect Wifi) — native Win32 — into a Windows .exe using Zig.
 # Requires Zig (>= 0.12) on PATH, or set ZIG=/path/to/zig
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -19,7 +19,7 @@ echo "Cross-compiling Windows EXE (x86_64) ..."
 "$ZIG" c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -O2 -w \
     Native/main.cpp Native/app.res \
     -lole32 -loleaut32 -lshell32 -lcomctl32 -ladvapi32 -lcomdlg32 -lgdi32 -luser32 -lkernel32 \
-    -o release/ArenaGameManager.exe
+    -o release/ConnectWifi.exe
 
 echo ""
-echo "Done: release/ArenaGameManager.exe"
+echo "Done: release/ConnectWifi.exe"
