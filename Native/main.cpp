@@ -60,9 +60,11 @@ enum {
     IDC_LOGO = 113,
     IDC_TITLE = 114,
     IDC_SUBTITLE = 115,
+    IDC_PROGRESS = 116,
 };
 
-#define WM_APP_SCAN_DONE (WM_APP + 1)
+#define WM_APP_SCAN_DONE     (WM_APP + 1)
+#define WM_APP_SCAN_PROGRESS (WM_APP + 3)
 
 #define MAIN_CLASS   L"ConnectWifiMainWnd"
 #define PILL_CLASS   L"ConnectWifiPillTab"
@@ -91,13 +93,15 @@ static HIMAGELIST g_il = nullptr;
 static HWND g_main, g_list, g_search, g_toggle, g_refresh;
 static HWND g_icon, g_name, g_meta, g_state, g_status;
 static HWND g_tabGames, g_tabPrograms, g_btnOpen, g_btnChoose;
-static HWND g_logo, g_title, g_subtitle;
+static HWND g_logo, g_title, g_subtitle, g_progress;
 static RECT g_panelRect;
 
 static int g_cat = 0;
 static int g_selectedRow = -1;
 static int g_selectedApp = -1;
 static bool g_scanning = false;
+static int g_doneSteps = 0;
+static const int g_totalSteps = 7; // parallel scan sources
 
 static std::vector<AppInfo> g_apps;
 
@@ -751,6 +755,7 @@ static DWORD WINAPI ScanWorker(LPVOID p)
         LogLine(std::wstring(L"scanner exception: ") + label);
     }
     LogLine(std::wstring(L"scanner done: ") + label + L" -> " + std::to_wstring(j->out->size()));
+    PostMessageW(g_main, WM_APP_SCAN_PROGRESS, 0, 0);
     CoUninitialize();
     return 0;
 }
@@ -1226,6 +1231,7 @@ static LRESULT CALLBACK PillWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     }
     case WM_LBUTTONUP:
     {
+        if (!IsWindowEnabled(h)) return 0;
         SendMessageW(GetParent(h), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(h), BN_CLICKED), (LPARAM)h);
         return 0;
     }
@@ -1237,11 +1243,15 @@ static LRESULT CALLBACK PillWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         BufferedDC buf;
         buf.Begin(h);
         FillRect(buf.mem, &buf.rc, g_bBg);
-        COLORREF bg = d && d->selected ? C_ACCENT : (d && d->hover ? C_CARDHOV : C_CARD);
+
+        bool disabled = !IsWindowEnabled(h);
+        COLORREF bg = d && d->selected ? C_ACCENT : (d && d->hover && !disabled ? C_CARDHOV : C_CARD);
         COLORREF bd = d && d->selected ? C_ACCENT : C_BORDER;
         DrawRoundRect(buf.mem, buf.rc, buf.rc.bottom, bg, 1, bd);
         SetBkMode(buf.mem, TRANSPARENT);
-        SetTextColor(buf.mem, d && d->isButton ? C_TEXT : (d && d->selected ? RGB(255, 255, 255) : C_SECOND));
+        COLORREF fg = disabled ? C_SECOND
+                     : (d && d->isButton ? C_TEXT : (d && d->selected ? RGB(255, 255, 255) : C_SECOND));
+        SetTextColor(buf.mem, fg);
         SelectObject(buf.mem, g_fTab);
         DrawTextW(buf.mem, d ? d->text.c_str() : L"", -1, &buf.rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_RTLREADING);
         buf.End(h);
@@ -1362,6 +1372,17 @@ static void SetText(HWND h, const std::wstring& t) { SetWindowTextW(h, t.c_str()
 
 static void UpdateStatus(const std::wstring& t) { if (g_status) SetText(g_status, t); }
 
+static void SetProgress(int pct)
+{
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    if (g_progress)
+    {
+        ShowWindow(g_progress, SW_SHOW);
+        SendMessageW(g_progress, PBM_SETPOS, pct, 0);
+    }
+}
+
 static void Layout(HWND h)
 {
     RECT rc;
@@ -1401,7 +1422,8 @@ static void Layout(HWND h)
     MoveWindow(g_btnOpen, M + S(290), panelTop + S(40), S(150), S(38), TRUE);
     MoveWindow(g_btnChoose, M + S(450), panelTop + S(40), S(150), S(38), TRUE);
 
-    MoveWindow(g_status, M, H - statusH, W - 2 * M, statusH, TRUE);
+    MoveWindow(g_progress, M, H - statusH + S(10), S(220), S(14), TRUE);
+    MoveWindow(g_status, M + S(234), H - statusH, W - 2 * M - S(234), statusH, TRUE);
 }
 
 // lazy icon loading: each AppInfo owns its icon; loaded only when its row is drawn.
@@ -1701,13 +1723,16 @@ static DWORD WINAPI ScanThread(LPVOID param)
     return 0;
 }
 
-static void StartScan(bool fromCache)
+static void StartScan()
 {
     if (g_scanning) return;
     g_scanning = true;
+    g_doneSteps = 0;
+
     EnableWindow(g_refresh, FALSE);
-    if (fromCache) UpdateStatus(L"در حال اسکن مجدد سیستم…");
-    else UpdateStatus(L"در حال اسکن سیستم…");
+    PillSetText(g_refresh, L"در حال بررسی…");
+    SetProgress(0);
+    UpdateStatus(L"در حال بررسی سیستم… ۰٪");
     CreateThread(nullptr, 0, ScanThread, (LPVOID)g_main, 0, nullptr);
 }
 
@@ -1803,18 +1828,28 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         g_status = CreateWindowW(L"STATIC", L"در حال آماده‌سازی…", WS_CHILD | WS_VISIBLE | SS_RIGHT | SS_NOPREFIX, 0, 0, 0, 0, h, (HMENU)IDC_STATUS, g_hInst, nullptr);
         SendMessageW(g_status, WM_SETFONT, (WPARAM)g_fSmall, TRUE);
 
+        g_progress = CreateWindowExW(0, PROGRESS_CLASSW, L"",
+                                     WS_CHILD | PBS_SMOOTH, 0, 0, 0, 0,
+                                     h, (HMENU)IDC_PROGRESS, g_hInst, nullptr);
+        SendMessageW(g_progress, PBM_SETRANGE32, 0, 100);
+        ShowWindow(g_progress, SW_HIDE);
+
         PillSetSelected(g_tabGames, true);
         PillSetText(g_tabGames, L"بازی‌ها");
         PillSetText(g_tabPrograms, L"برنامه‌ها");
 
-        // fast startup: show cached results immediately, then refresh in background
+        // first run: wait for the user to press «بررسی» (no automatic scan)
         g_apps = LoadCache();
+        PillSetText(g_refresh, L"بررسی");
         Layout(h);
         RebuildList();
         AutoSelectTab();
-        StartScan(g_apps.empty() ? false : true);
+        if (g_apps.empty())
+            UpdateStatus(L"برای بررسی کل سیستم، روی «بررسی» بزنید");
+        else
+            UpdateStatus(L"برای بررسی مجدد سیستم، روی «بررسی» بزنید");
 
-        LogLine(L"app started");
+        LogLine(L"app started; waiting for scan");
         return 0;
     }
 
@@ -1827,6 +1862,17 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         Layout(h);
         return 0;
 
+    case WM_APP_SCAN_PROGRESS:
+    {
+        if (!g_scanning) return 0; // ignore late ticks after completion
+        g_doneSteps++;
+        int pct = g_doneSteps * 70 / g_totalSteps;
+        if (pct > 70) pct = 70;
+        SetProgress(pct);
+        UpdateStatus(L"در حال بررسی سیستم… " + std::to_wstring(pct) + L"٪");
+        return 0;
+    }
+
     case WM_APP_SCAN_DONE:
     {
         std::vector<AppInfo>* apps = (std::vector<AppInfo>*)w;
@@ -1837,27 +1883,44 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         g_il = ImageList_Create(S(24), S(24), ILC_COLOR32, 4, 64);
         SendMessageW(g_list, LVM_SETIMAGELIST, LVSIL_SMALL, (LPARAM)g_il);
 
+        SetProgress(80);
         UpdateStatus(L"در حال بررسی فایروال ویندوز…");
         std::set<std::wstring> blocked = FirewallGetBlockedPaths();
         for (auto& a : g_apps)
             if (!a.exePath.empty()) a.blocked = blocked.count(wlower(a.exePath)) != 0;
 
+        SetProgress(90);
+        UpdateStatus(L"در حال آماده‌سازی لیست و آیکون‌ها…");
         LoadAllIcons();
         SaveCache(g_apps);
+
         g_scanning = false;
         EnableWindow(g_refresh, TRUE);
+        PillSetText(g_refresh, L"بروزرسانی");
+
         RebuildList();
         AutoSelectTab();
+
+        SetProgress(100);
+        SetTimer(h, 2, 1600, nullptr);
         LogLine(L"scan done; total=" + std::to_wstring(g_apps.size()));
         return 0;
     }
+
+    case WM_TIMER:
+        if (w == 2)
+        {
+            KillTimer(h, 2);
+            if (g_progress) ShowWindow(g_progress, SW_HIDE);
+        }
+        return 0;
 
     case WM_COMMAND:
     {
         int id = LOWORD(w);
         switch (id)
         {
-        case IDC_REFRESH: StartScan(false); return 0;
+        case IDC_REFRESH: StartScan(); return 0;
         case IDC_TAB_GAMES:
             PillSetSelected(g_tabGames, true);
             PillSetSelected(g_tabPrograms, false);
@@ -1969,7 +2032,7 @@ int WINAPI wWinMain(HINSTANCE hInst, HINSTANCE, PWSTR, int)
 
     INITCOMMONCONTROLSEX icc;
     icc.dwSize = sizeof(icc);
-    icc.dwICC = ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES;
+    icc.dwICC = ICC_LISTVIEW_CLASSES | ICC_STANDARD_CLASSES | ICC_PROGRESS_CLASS;
     InitCommonControlsEx(&icc);
 
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
