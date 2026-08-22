@@ -3,5 +3,6 @@ obj/
 *.user
 *.suo
 .vs/
-release/
+release/*
+!release/ConnectWifi.exe
 Native/app.res
