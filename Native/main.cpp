@@ -100,7 +100,6 @@ static int g_selectedApp = -1;
 static bool g_scanning = false;
 
 static std::vector<AppInfo> g_apps;
-static std::vector<int> g_view; // indexes into g_apps, filtered + sorted
 
 // ---------------------------------------------------------------------------
 // AppInfo + small utilities
@@ -195,14 +194,25 @@ static void AppendUtf8File(const std::wstring& path, const std::wstring& text)
 
 static void LogLine(const std::wstring& line)
 {
+    static CRITICAL_SECTION cs;
+    static bool init = false;
+    if (!init)
+    {
+        InitializeCriticalSection(&cs);
+        init = true;
+    }
+    EnterCriticalSection(&cs);
     std::wstring dir = GetDataDir();
-    if (dir.empty()) return;
-    CreateDirectoryW(dir.c_str(), nullptr);
-    SYSTEMTIME st; GetLocalTime(&st);
-    wchar_t buf[512];
-    wsprintfW(buf, L"[%04d-%02d-%02d %02d:%02d:%02d] %s\n",
-              st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, line.c_str());
-    AppendUtf8File(dir + L"\\log.txt", buf);
+    if (!dir.empty())
+    {
+        CreateDirectoryW(dir.c_str(), nullptr);
+        SYSTEMTIME st; GetLocalTime(&st);
+        wchar_t buf[512];
+        wsprintfW(buf, L"[%04d-%02d-%02d %02d:%02d:%02d] %s\n",
+                  st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, line.c_str());
+        AppendUtf8File(dir + L"\\log.txt", buf);
+    }
+    LeaveCriticalSection(&cs);
 }
 
 // ---------------------------------------------------------------------------
@@ -724,14 +734,23 @@ static DWORD WINAPI ScanWorker(LPVOID p)
 {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     ScanJob* j = (ScanJob*)p;
-    switch (j->kind)
+    const wchar_t* label = L"unknown";
+    try
     {
-    case 0: *j->out = ScanUninstall(j->root, j->sub.c_str()); break;
-    case 1: *j->out = ScanStartMenu(); break;
-    case 2: *j->out = ScanSteam(); break;
-    case 3: *j->out = ScanEpic(); break;
-    case 4: *j->out = ScanUbisoft(); break;
+        switch (j->kind)
+        {
+        case 0: label = L"registry"; *j->out = ScanUninstall(j->root, j->sub.c_str()); break;
+        case 1: label = L"startmenu"; *j->out = ScanStartMenu(); break;
+        case 2: label = L"steam"; *j->out = ScanSteam(); break;
+        case 3: label = L"epic"; *j->out = ScanEpic(); break;
+        case 4: label = L"ubisoft"; *j->out = ScanUbisoft(); break;
+        }
     }
+    catch (...)
+    {
+        LogLine(std::wstring(L"scanner exception: ") + label);
+    }
+    LogLine(std::wstring(L"scanner done: ") + label + L" -> " + std::to_wstring(j->out->size()));
     CoUninitialize();
     return 0;
 }
@@ -1410,11 +1429,34 @@ static HICON LoadIconFor(AppInfo& a)
 static void UpdateDetails();
 static void UpdateStats();
 
-static void RebuildView()
+// load an app's icon into the shared image list and remember its index
+static int EnsureIcon(AppInfo& a)
 {
-    g_view.clear();
+    if (a.iconIndex >= 0) return a.iconIndex;
+    HICON ic = LoadIconFor(a);
+    if (ic)
+        a.iconIndex = ImageList_AddIcon(g_il, ic);
+    else
+        a.iconIndex = -1;
+    return a.iconIndex;
+}
+
+static void LoadAllIcons()
+{
+    if (!g_il) return;
+    for (auto& a : g_apps) EnsureIcon(a);
+}
+
+// rebuild the (regular, non-virtual) list from the current filter/category
+static void RebuildList()
+{
+    if (!g_list) return;
+    SendMessageW(g_list, WM_SETREDRAW, FALSE, 0);
+    ListView_DeleteAllItems(g_list);
+
     std::wstring filter = wlower(wtrim(GetEditText(g_search)));
 
+    int idx = 0;
     for (size_t i = 0; i < g_apps.size(); i++)
     {
         AppInfo& a = g_apps[i];
@@ -1423,15 +1465,25 @@ static void RebuildView()
             a.nameLower.find(filter) == std::wstring::npos &&
             wlower(a.publisher).find(filter) == std::wstring::npos)
             continue;
-        g_view.push_back((int)i);
+
+        LVITEMW it;
+        ZeroMemory(&it, sizeof(it));
+        it.mask = LVIF_TEXT | LVIF_IMAGE | LVIF_PARAM;
+        it.iItem = idx;
+        it.iSubItem = 0;
+        it.pszText = (LPWSTR)a.name.c_str();
+        it.iImage = a.iconIndex >= 0 ? a.iconIndex : -1;
+        it.lParam = (LPARAM)i;
+        ListView_InsertItem(g_list, &it);
+
+        ListView_SetItemText(g_list, idx, 1, (LPWSTR)a.source.c_str());
+        ListView_SetItemText(g_list, idx, 2, (LPWSTR)(a.blocked ? L"مسدود" : L"مجاز"));
+        idx++;
     }
 
-    std::stable_sort(g_view.begin(), g_view.end(), [&](int x, int y) {
-        return g_apps[x].nameLower < g_apps[y].nameLower;
-    });
+    SendMessageW(g_list, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(g_list, nullptr, TRUE);
 
-    ListView_SetItemCountEx(g_list, (int)g_view.size(), LVSICF_NOINVALIDATEALL);
-    ListView_SetItemState(g_list, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
     g_selectedRow = -1;
     g_selectedApp = -1;
     UpdateDetails();
@@ -1446,9 +1498,35 @@ static void UpdateStats()
     PillSetText(g_tabGames, L"بازی‌ها  (" + std::to_wstring(games) + L")");
     PillSetText(g_tabPrograms, L"برنامه‌ها  (" + std::to_wstring(programs) + L")");
 
-    std::wstring st = std::to_wstring(games) + L" بازی و " + std::to_wstring(programs) +
-                      L" برنامه پیدا شد  •  " + std::to_wstring(blocked) + L" مورد مسدود";
+    std::wstring st;
+    if (games + programs == 0)
+        st = L"هیچ برنامه‌ای پیدا نشد — روی «بروزرسانی» بزنید یا به «برنامه‌ها» بروید";
+    else
+        st = std::to_wstring(games) + L" بازی و " + std::to_wstring(programs) +
+             L" برنامه پیدا شد  •  " + std::to_wstring(blocked) + L" مورد مسدود";
     UpdateStatus(st);
+}
+
+// if the current tab has nothing but the other one does, switch automatically
+static void AutoSelectTab()
+{
+    int games = 0, programs = 0;
+    for (const auto& a : g_apps) { if (a.isGame) games++; else programs++; }
+
+    if (g_cat == 0 && games == 0 && programs > 0)
+    {
+        g_cat = 1;
+        PillSetSelected(g_tabGames, false);
+        PillSetSelected(g_tabPrograms, true);
+        RebuildList();
+    }
+    else if (g_cat == 1 && programs == 0 && games > 0)
+    {
+        g_cat = 0;
+        PillSetSelected(g_tabGames, true);
+        PillSetSelected(g_tabPrograms, false);
+        RebuildList();
+    }
 }
 
 static void UpdateDetails()
@@ -1458,7 +1536,7 @@ static void UpdateDetails()
 
     int sel = ListView_GetNextItem(g_list, -1, LVNI_SELECTED);
     g_selectedRow = sel;
-    if (sel < 0 || sel >= (int)g_view.size())
+    if (sel < 0)
     {
         SetText(g_name, L"");
         SetText(g_meta, L"");
@@ -1470,7 +1548,13 @@ static void UpdateDetails()
         return;
     }
 
-    int i = g_view[sel];
+    LVITEMW it;
+    ZeroMemory(&it, sizeof(it));
+    it.mask = LVIF_PARAM;
+    it.iItem = sel;
+    if (!ListView_GetItem(g_list, &it)) return;
+
+    int i = (int)it.lParam;
     if (i < 0 || i >= (int)g_apps.size()) return;
     AppInfo& a = g_apps[i];
     g_selectedApp = i;
@@ -1518,7 +1602,7 @@ static void ApplyToggle()
     {
         int r = Msg(g_main, L"برای این برنامه فایل اجرایی مشخصی پیدا نشد.\nمی‌خواهید فایل اجرایی (exe) را به‌صورت دستی انتخاب کنید؟",
                     L"انتخاب فایل اجرایی", MB_YESNO | MB_ICONQUESTION);
-        if (r != IDYES) { ToggleSetOn(g_toggle, true, true); a.blocked = false; RebuildView(); return; }
+        if (r != IDYES) { ToggleSetOn(g_toggle, true, true); a.blocked = false; RebuildList(); return; }
 
         wchar_t buf[MAX_PATH * 2] = {};
         OPENFILENAMEW ofn;
@@ -1530,7 +1614,7 @@ static void ApplyToggle()
         ofn.nMaxFile = MAX_PATH * 2;
         ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_EXPLORER;
         ofn.lpstrTitle = L"انتخاب فایل اجرایی";
-        if (!GetOpenFileNameW(&ofn)) { ToggleSetOn(g_toggle, true, true); a.blocked = false; RebuildView(); return; }
+        if (!GetOpenFileNameW(&ofn)) { ToggleSetOn(g_toggle, true, true); a.blocked = false; RebuildList(); return; }
         a.exePath = buf;
     }
 
@@ -1546,7 +1630,11 @@ static void ApplyToggle()
     a.blocked = !allow;
     LogLine(L"firewall: " + a.exePath + L" -> " + (a.blocked ? L"blocked" : L"allowed"));
     UpdateStatus(L"«" + a.name + L"»: " + (a.blocked ? L"دسترسی اینترنت مسدود شد." : L"دسترسی اینترنت آزاد شد."));
-    ListView_RedrawItems(g_list, 0, (int)g_view.size() - 1);
+
+    // refresh the selected row's status text in place
+    if (g_selectedRow >= 0)
+        ListView_SetItemText(g_list, g_selectedRow, 2, (LPWSTR)(a.blocked ? L"مسدود" : L"مجاز"));
+    ListView_RedrawItems(g_list, g_selectedRow, g_selectedRow);
     UpdateDetails();
     UpdateStats();
 }
@@ -1583,7 +1671,10 @@ static void ChooseExe()
     if (!GetOpenFileNameW(&ofn)) return;
     a.exePath = buf;
     a.blocked = false;
-    RebuildView();
+    // reload icon for the newly chosen executable
+    a.iconIndex = -1;
+    EnsureIcon(a);
+    RebuildList();
 }
 
 // ---------------------------------------------------------------------------
@@ -1665,7 +1756,7 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         SendMessageW(g_search, EM_SETCUEBANNER, TRUE, (LPARAM)L"جستجو…");
 
         g_list = CreateWindowExW(WS_EX_CLIENTEDGE | WS_EX_LAYOUTRTL, WC_LISTVIEWW, L"",
-                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA |
+                                 WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT |
                                  LVS_SINGLESEL | LVS_SHOWSELALWAYS,
                                  0, 0, 0, 0, h, (HMENU)IDC_LIST, g_hInst, nullptr);
         ListView_SetExtendedListViewStyle(g_list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -1719,7 +1810,8 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         // fast startup: show cached results immediately, then refresh in background
         g_apps = LoadCache();
         Layout(h);
-        RebuildView();
+        RebuildList();
+        AutoSelectTab();
         StartScan(g_apps.empty() ? false : true);
 
         LogLine(L"app started");
@@ -1750,10 +1842,12 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         for (auto& a : g_apps)
             if (!a.exePath.empty()) a.blocked = blocked.count(wlower(a.exePath)) != 0;
 
+        LoadAllIcons();
         SaveCache(g_apps);
         g_scanning = false;
         EnableWindow(g_refresh, TRUE);
-        RebuildView();
+        RebuildList();
+        AutoSelectTab();
         LogLine(L"scan done; total=" + std::to_wstring(g_apps.size()));
         return 0;
     }
@@ -1768,19 +1862,19 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
             PillSetSelected(g_tabGames, true);
             PillSetSelected(g_tabPrograms, false);
             g_cat = 0;
-            RebuildView();
+            RebuildList();
             return 0;
         case IDC_TAB_PROGRAMS:
             PillSetSelected(g_tabGames, false);
             PillSetSelected(g_tabPrograms, true);
             g_cat = 1;
-            RebuildView();
+            RebuildList();
             return 0;
         case IDC_TOGGLE: ApplyToggle(); return 0;
         case IDC_BTN_OPEN: OpenLocation(); return 0;
         case IDC_BTN_CHOOSE: ChooseExe(); return 0;
         case IDC_SEARCH:
-            if (HIWORD(w) == EN_CHANGE) RebuildView();
+            if (HIWORD(w) == EN_CHANGE) RebuildList();
             return 0;
         }
         return 0;
@@ -1795,54 +1889,6 @@ static LRESULT CALLBACK MainWndProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         {
             NMLISTVIEW* nmlv = (NMLISTVIEW*)nm;
             if (nmlv->uNewState & LVIS_SELECTED) UpdateDetails();
-            return 0;
-        }
-        if (nm->code == LVN_GETDISPINFO)
-        {
-            NMLVDISPINFOW* di = (NMLVDISPINFOW*)l;
-            int row = di->item.iItem;
-            if (row < 0 || row >= (int)g_view.size()) return 0;
-            int ai = g_view[row];
-            if (ai < 0 || ai >= (int)g_apps.size()) return 0;
-            AppInfo& a = g_apps[ai];
-
-            if (di->item.mask & LVIF_TEXT)
-            {
-                switch (di->item.iSubItem)
-                {
-                case 0: lstrcpynW(di->item.pszText, a.name.c_str(), di->item.cchTextMax); break;
-                case 1: lstrcpynW(di->item.pszText, a.source.c_str(), di->item.cchTextMax); break;
-                case 2: lstrcpynW(di->item.pszText, a.blocked ? L"مسدود" : L"مجاز", di->item.cchTextMax); break;
-                }
-            }
-            if (di->item.mask & LVIF_IMAGE)
-            {
-                if (a.iconIndex < 0)
-                {
-                    HICON ic = LoadIconFor(a);
-                    if (ic) a.iconIndex = ImageList_AddIcon(g_il, ic);
-                }
-                di->item.iImage = a.iconIndex;
-            }
-            return 0;
-        }
-        if (nm->code == LVN_ODCACHEHINT)
-        {
-            NMLVCACHEHINT* hint = (NMLVCACHEHINT*)nm;
-            int from = hint->iFrom, to = hint->iTo;
-            if (from < 0) from = 0;
-            if (to >= (int)g_view.size()) to = (int)g_view.size() - 1;
-            for (int r = from; r <= to && r < (int)g_view.size(); r++)
-            {
-                int ai = g_view[r];
-                if (ai < 0 || ai >= (int)g_apps.size()) continue;
-                AppInfo& a = g_apps[ai];
-                if (a.iconIndex < 0)
-                {
-                    HICON ic = LoadIconFor(a);
-                    if (ic) a.iconIndex = ImageList_AddIcon(g_il, ic);
-                }
-            }
             return 0;
         }
         return 0;
