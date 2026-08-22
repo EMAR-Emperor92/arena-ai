@@ -30,7 +30,15 @@ cp release/ConnectWifi.exe Native/payload.exe
     -o release/ConnectWifi-Setup.exe
 rm -f Native/payload.exe
 
+echo "==> Building keygen (developer tool)"
+mkdir -p tools
+"$ZIG" c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,console -O2 -w \
+    Native/keygen.cpp \
+    -luser32 -lkernel32 \
+    -o tools/ConnectWifi-Keygen.exe
+
 echo ""
 echo "Done:"
 echo "  release/ConnectWifi.exe"
 echo "  release/ConnectWifi-Setup.exe"
+echo "  tools/ConnectWifi-Keygen.exe"
