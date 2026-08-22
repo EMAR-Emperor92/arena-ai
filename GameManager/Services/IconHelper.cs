@@ -4,7 +4,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace ArenaGameManager.Services;
+namespace ConnectWifi.Services;
 
 /// <summary>Extracts the associated file icon without a dependency on System.Drawing.</summary>
 public static class IconHelper

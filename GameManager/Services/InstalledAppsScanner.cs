@@ -1,6 +1,6 @@
-using ArenaGameManager.Models;
+using ConnectWifi.Models;
 
-namespace ArenaGameManager.Services;
+namespace ConnectWifi.Services;
 
 /// <summary>Scans every installed program & game (registry + Steam + Epic) and classifies each entry.</summary>
 public static class InstalledAppsScanner

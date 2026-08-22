@@ -51,9 +51,9 @@ enum {
 
 #define WM_APP_SCAN_DONE (WM_APP + 1)
 
-#define MAIN_CLASS   L"ArenaGMMainWnd"
-#define PILL_CLASS   L"ArenaGMPillTab"
-#define TOGGLE_CLASS L"ArenaGMToggle"
+#define MAIN_CLASS   L"ConnectWifiMainWnd"
+#define PILL_CLASS   L"ConnectWifiPillTab"
+#define TOGGLE_CLASS L"ConnectWifiToggle"
 
 struct AppInfo
 {
@@ -133,7 +133,7 @@ static std::wstring RuleName(const std::wstring& exe)
     }
     wchar_t buf[20];
     wsprintfW(buf, L"%016llX", h);
-    return L"AGM_" + std::wstring(buf);
+    return L"CW_" + std::wstring(buf);
 }
 
 // Extract a "key" "value" pair from VDF-like text.
@@ -365,7 +365,7 @@ static std::wstring ReadFileText(const std::wstring& path)
     if (!ReadFile(h, buf.data(), sz, &read, nullptr) || read == 0) { CloseHandle(h); return L""; }
     CloseHandle(h);
 
-    // Steam VDF / Epic manifests are UTF-8 → convert to UTF-16
+    // Steam VDF / Epic manifests are UTF-8; convert to UTF-16
     int len = MultiByteToWideChar(CP_UTF8, 0, buf.data(), (int)read, nullptr, 0);
     if (len <= 0) return L"";
     std::wstring out(len, L'\0');
@@ -675,7 +675,7 @@ static std::set<std::wstring> FirewallGetBlockedPaths()
             if (item.vt == VT_DISPATCH)
             {
                 std::wstring nm;
-                if (DispGetString(item.pdispVal, L"Name", nm) && nm.compare(0, 4, L"AGM_") == 0)
+                if (DispGetString(item.pdispVal, L"Name", nm) && nm.compare(0, 3, L"CW_") == 0)
                 {
                     std::wstring app;
                     if (DispGetString(item.pdispVal, L"ApplicationName", app) && !app.empty())
@@ -1266,7 +1266,7 @@ static void ApplyToggle()
     ReselectRow(sel);
     UpdateDetails();
     if (ok)
-        UpdateStatus(L"«" + a.name + L"» → " + (a.blocked ? L"دسترسی اینترنت مسدود شد." : L"دسترسی اینترنت آزاد شد."));
+        UpdateStatus(L"«" + a.name + L"»: " + (a.blocked ? L"دسترسی اینترنت مسدود شد." : L"دسترسی اینترنت آزاد شد."));
 }
 
 static void OpenLocation()

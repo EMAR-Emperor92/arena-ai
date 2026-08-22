@@ -1,6 +1,6 @@
 using System.Windows.Media;
 
-namespace ArenaGameManager.Models;
+namespace ConnectWifi.Models;
 
 public static class UiColors
 {

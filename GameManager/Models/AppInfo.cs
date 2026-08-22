@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Windows.Media;
 
-namespace ArenaGameManager.Models;
+namespace ConnectWifi.Models;
 
 public enum AppCategory
 {

@@ -3,11 +3,11 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
-using ArenaGameManager.Models;
-using ArenaGameManager.Services;
+using ConnectWifi.Models;
+using ConnectWifi.Services;
 using Microsoft.Win32;
 
-namespace ArenaGameManager;
+namespace ConnectWifi;
 
 public partial class MainWindow : Window
 {
@@ -55,8 +55,8 @@ public partial class MainWindow : Window
             int programs = apps.Count(a => a.Category == AppCategory.Program);
             int blockedCount = apps.Count(a => a.IsBlocked);
 
-            GamesTab.Content = $"🎮 بازی‌ها   ({games})";
-            ProgramsTab.Content = $"💻 برنامه‌ها   ({programs})";
+            GamesTab.Content = $"بازی‌ها   ({games})";
+            ProgramsTab.Content = $"برنامه‌ها   ({programs})";
 
             ApplyFilter();
             StatsText.Text = $"{games} بازی و {programs} برنامه پیدا شد • {blockedCount} مورد مسدود";
@@ -178,7 +178,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            StatsText.Text = $"«{app.Name}» → {message}";
+            StatsText.Text = $"«{app.Name}»: {message}";
         }
     }
 

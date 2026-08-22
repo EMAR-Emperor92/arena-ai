@@ -1,8 +1,8 @@
 using System.Text.RegularExpressions;
-using ArenaGameManager.Models;
+using ConnectWifi.Models;
 using Microsoft.Win32;
 
-namespace ArenaGameManager.Services;
+namespace ConnectWifi.Services;
 
 /// <summary>Enumerates installed programs/games from the standard "Add/Remove Programs" registry keys.</summary>
 public static class RegistryScanner

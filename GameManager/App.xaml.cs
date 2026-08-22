@@ -1,6 +1,6 @@
 using System.Windows;
 
-namespace ArenaGameManager;
+namespace ConnectWifi;
 
 public partial class App : Application
 {

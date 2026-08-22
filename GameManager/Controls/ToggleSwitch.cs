@@ -5,7 +5,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 
-namespace ArenaGameManager.Controls;
+namespace ConnectWifi.Controls;
 
 /// <summary>
 /// Animated on/off switch used for the "internet access" toggle.

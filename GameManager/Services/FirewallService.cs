@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-namespace ArenaGameManager.Services;
+namespace ConnectWifi.Services;
 
 /// <summary>
 /// Directly drives Windows Firewall (INetFwPolicy2 / INetFwRules) via COM.
@@ -10,7 +10,7 @@ namespace ArenaGameManager.Services;
 /// </summary>
 public static class FirewallService
 {
-    private const string Prefix = "AGM_";
+    private const string Prefix = "CW_";
     private static readonly object Gate = new();
 
     private static dynamic? _policy;
@@ -113,7 +113,7 @@ public static class FirewallService
             dynamic rule = Activator.CreateInstance(ruleType)!;
 
             rule.Name = name;
-            rule.Description = "Arena Game Manager — مسدودسازی دسترسی اینترنت برای این برنامه";
+            rule.Description = "Connect Wifi — مسدودسازی دسترسی اینترنت برای این برنامه";
             rule.ApplicationName = exePath;
             rule.Protocol = 256;        // NET_FW_IP_PROTOCOL_ANY
             rule.Action = 0;            // NET_FW_ACTION_BLOCK

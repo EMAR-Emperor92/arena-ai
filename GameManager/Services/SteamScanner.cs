@@ -1,8 +1,8 @@
 using System.Text.RegularExpressions;
-using ArenaGameManager.Models;
+using ConnectWifi.Models;
 using Microsoft.Win32;
 
-namespace ArenaGameManager.Services;
+namespace ConnectWifi.Services;
 
 /// <summary>Finds installed Steam games via libraryfolders.vdf + appmanifest_*.acf.</summary>
 public static class SteamScanner

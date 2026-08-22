@@ -1,4 +1,4 @@
-namespace ArenaGameManager.Services;
+namespace ConnectWifi.Services;
 
 /// <summary>Heuristically locates the main .exe inside an install folder.</summary>
 public static class MainExeFinder

@@ -1,7 +1,7 @@
 using System.Text.Json;
-using ArenaGameManager.Models;
+using ConnectWifi.Models;
 
-namespace ArenaGameManager.Services;
+namespace ConnectWifi.Services;
 
 /// <summary>Finds installed Epic Games Store titles via the launcher's .item manifests.</summary>
 public static class EpicScanner

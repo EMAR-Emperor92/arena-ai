@@ -1,7 +1,7 @@
-<Window x:Class="ArenaGameManager.MainWindow"
+<Window x:Class="ConnectWifi.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:ctrl="clr-namespace:ArenaGameManager.Controls"
+        xmlns:ctrl="clr-namespace:ConnectWifi.Controls"
         Title="کانکت وایفای"
         Icon="Assets/icon.ico"
         Width="1100" Height="740"
@@ -212,7 +212,7 @@
                 </StackPanel>
             </StackPanel>
 
-            <Button Grid.Column="1" Content="🔄 بروزرسانی" Style="{StaticResource RefreshButton}"
+            <Button Grid.Column="1" Content="بروزرسانی" Style="{StaticResource RefreshButton}"
                     Click="Refresh_Click" VerticalAlignment="Center" x:Name="RefreshButton"/>
         </Grid>
 
@@ -226,14 +226,14 @@
             </Grid.ColumnDefinitions>
 
             <ToggleButton x:Name="GamesTab" Style="{StaticResource PillTab}" IsChecked="True"
-                          Checked="GamesTab_Checked" Content="🎮 بازی‌ها"/>
+                          Checked="GamesTab_Checked" Content="بازی‌ها"/>
             <ToggleButton x:Name="ProgramsTab" Grid.Column="1" Style="{StaticResource PillTab}"
-                          Checked="ProgramsTab_Checked" Content="💻 برنامه‌ها"/>
+                          Checked="ProgramsTab_Checked" Content="برنامه‌ها"/>
 
             <Grid Grid.Column="3">
                 <TextBox x:Name="SearchBox" Style="{StaticResource SearchBoxStyle}"
                          TextChanged="SearchBox_TextChanged"/>
-                <TextBlock x:Name="SearchHint" Text="🔍 جستجو…" IsHitTestVisible="False"
+                <TextBlock x:Name="SearchHint" Text="جستجو…" IsHitTestVisible="False"
                            VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,16,0"
                            Foreground="{StaticResource SecondaryTextBrush}" FontSize="12.5"/>
             </Grid>
@@ -249,8 +249,8 @@
                       ScrollViewer.VerticalScrollBarVisibility="Auto">
                 <ListView.ContextMenu>
                     <ContextMenu>
-                        <MenuItem Header="📂 باز کردن محل نصب" Click="OpenLocation_Click"/>
-                        <MenuItem Header="🎯 انتخاب فایل اجرایی…" Click="ChooseExe_Click"/>
+                        <MenuItem Header="باز کردن محل نصب" Click="OpenLocation_Click"/>
+                        <MenuItem Header="انتخاب فایل اجرایی…" Click="ChooseExe_Click"/>
                     </ContextMenu>
                 </ListView.ContextMenu>
             </ListView>
