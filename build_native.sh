@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds کانکت وایفای (Connect Wifi) — native Win32 — into a Windows .exe using Zig.
+# Builds کانکت وایفای (native Win32) + its Setup bootstrapper into Windows .exe files.
 # Requires Zig (>= 0.12) on PATH, or set ZIG=/path/to/zig
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -12,14 +12,25 @@ fi
 
 mkdir -p release
 
-echo "Compiling resources..."
-"$ZIG" rc /fo Native/app.res Native/app.rc
+echo "==> Compiling resources (main app)"
+(cd Native && "$ZIG" rc /fo app.res app.rc)
 
-echo "Cross-compiling Windows EXE (x86_64) ..."
+echo "==> Building main app"
 "$ZIG" c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -O2 -w \
     Native/main.cpp Native/app.res \
     -lole32 -loleaut32 -lshell32 -lcomctl32 -ladvapi32 -lcomdlg32 -lgdi32 -luser32 -lkernel32 \
     -o release/ConnectWifi.exe
 
+echo "==> Building setup (bootstrapper)"
+cp release/ConnectWifi.exe Native/payload.exe
+(cd Native && "$ZIG" rc /fo setup.res setup.rc)
+"$ZIG" c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -O2 -w \
+    Native/setup.cpp Native/setup.res \
+    -lole32 -loleaut32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lkernel32 \
+    -o release/ConnectWifi-Setup.exe
+rm -f Native/payload.exe
+
 echo ""
-echo "Done: release/ConnectWifi.exe"
+echo "Done:"
+echo "  release/ConnectWifi.exe"
+echo "  release/ConnectWifi-Setup.exe"

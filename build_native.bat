@@ -11,22 +11,38 @@ if errorlevel 1 (
 
 if not exist release mkdir release
 
-echo Compiling resources...
-zig rc /fo Native\app.res Native\app.rc
-
-echo Cross-compiling Windows EXE (x86_64)...
+echo == Building main app ==
+pushd Native
+zig rc /fo app.res app.rc
+popd
 zig c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -O2 -w ^
     Native\main.cpp Native\app.res ^
     -lole32 -loleaut32 -lshell32 -lcomctl32 -ladvapi32 -lcomdlg32 -lgdi32 -luser32 -lkernel32 ^
     -o release\ConnectWifi.exe
+if errorlevel 1 goto :fail
 
-if errorlevel 1 (
-    echo [!] Build failed.
-    pause
-    exit /b 1
-)
+echo == Building setup (bootstrapper) ==
+copy /Y release\ConnectWifi.exe Native\payload.exe >nul
+pushd Native
+zig rc /fo setup.res setup.rc
+popd
+zig c++ -target x86_64-windows-gnu -municode -Wl,--subsystem,windows -O2 -w ^
+    Native\setup.cpp Native\setup.res ^
+    -lole32 -loleaut32 -lshell32 -lgdi32 -luser32 -ladvapi32 -lkernel32 ^
+    -o release\ConnectWifi-Setup.exe
+del /Q Native\payload.exe >nul 2>nul
+if errorlevel 1 goto :fail
 
 echo.
-echo [OK] Done: release\ConnectWifi.exe
+echo [OK] Done:
+echo   release\ConnectWifi.exe
+echo   release\ConnectWifi-Setup.exe
 pause
 endlocal
+exit /b 0
+
+:fail
+echo [!] Build failed.
+pause
+endlocal
+exit /b 1

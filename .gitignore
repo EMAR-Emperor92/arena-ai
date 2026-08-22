@@ -5,4 +5,7 @@ obj/
 .vs/
 release/*
 !release/ConnectWifi.exe
+!release/ConnectWifi-Setup.exe
 Native/app.res
+Native/setup.res
+Native/payload.exe
