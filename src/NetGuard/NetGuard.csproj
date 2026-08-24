@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ======================================================================
+       NetGuard - per-app internet cut/restore for Windows 7, 8, 8.1, 10, 11.
+       Target: .NET Framework 4.0  ->  runs out of the box on Windows 8+ and
+       on Windows 7 SP1 with any .NET 4.x installed. No XAML: the entire UI is
+       built in C# (max compatibility, single-file source build).
+       Language level is pinned to C# 5 so the SAME sources also compile with
+       the in-box csc via tools\build.cmd (zero-install build on any Windows).
+       ====================================================================== -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net40</TargetFramework>
+    <LangVersion>5</LangVersion>
+    <RootNamespace>NetGuard</RootNamespace>
+    <AssemblyName>NetGuard</AssemblyName>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AutoGenerateBindingRedirects>false</AutoGenerateBindingRedirects>
+    <EnableDefaultItems>false</EnableDefaultItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="**/*.cs" />
+    <None Include="../../tools/build.cmd" />
+    <None Include="app.manifest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
+    <Reference Include="WindowsBase" />
+    <Reference Include="System.Xaml" />
+    <Reference Include="System" />
+    <Reference Include="System.Core" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
+    <Reference Include="Microsoft.CSharp" />
+  </ItemGroup>
+
+  <!-- Lets the project also build on machines/CI without the .NET Framework
+       SDK targeting pack (reference assemblies come from NuGet). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+</Project>

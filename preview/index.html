@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NetGuard — پیش‌نمایش رابط کاربری / UI Preview</title>
+<style>
+  /* ================= base ================= */
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    background: #0a0f18;
+    overflow-x: hidden;
+    min-height: 100vh;
+    padding: 34px 16px 60px;
+  }
+  /* fake desktop wallpaper */
+  .wall { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+  .wall .g1 { position:absolute; width:60vw; height:60vw; left:-10vw; top:-20vw;
+    background: radial-gradient(circle, rgba(0,120,215,.45), transparent 60%); }
+  .wall .g2 { position:absolute; width:50vw; height:50vw; right:-8vw; bottom:-18vw;
+    background: radial-gradient(circle, rgba(122,60,224,.40), transparent 60%); }
+  .wall .g3 { position:absolute; width:36vw; height:36vw; left:34vw; top:30vh;
+    background: radial-gradient(circle, rgba(0,200,190,.25), transparent 60%); }
+
+  :root {
+    --radius: 12px; --card-r: 12px;
+    --anim: 1;
+    --accent: #4cc2ff; --accent2: #0078d7;
+    --glass-bg: rgba(20, 26, 36, .55);
+    --glass-blur: 18px;
+    --text: #ecf1f8; --sub: #9aa7b8;
+    --card: rgba(255,255,255,.06);
+    --card-hover: rgba(127,168,216,.16);
+    --stroke: rgba(255,255,255,.14);
+    --ok: #3ec164; --danger: #e5484d; --warn: #f5a623;
+  }
+  body.light {
+    --text: #17202b; --sub: #5c6b7e;
+    --card: rgba(255,255,255,.72);
+    --card-hover: rgba(51,153,232,.20);
+    --stroke: rgba(20,30,45,.12);
+    --glass-bg: rgba(240,244,250,.62);
+  }
+
+  /* ================= page header ================= */
+  .pagehead { position: relative; z-index: 2; max-width: 1000px; margin: 0 auto 18px; color:#fff; }
+  .pagehead h1 { font-size: 15px; font-weight: 600; opacity:.95; }
+  .pagehead p  { font-size: 12px; opacity:.7; margin-top:4px; }
+  .langbar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .osbar { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .osbtn, .langbtn, .themebtn {
+    cursor:pointer; border:1px solid rgba(255,255,255,.22); color:#fff;
+    background: rgba(255,255,255,.08); backdrop-filter: blur(8px);
+    padding:8px 14px; border-radius: 10px; font-size:12.5px; font-family:inherit;
+    transition: transform calc(.15s*var(--anim)), background .15s, border-color .15s;
+  }
+  .osbtn:hover, .langbtn:hover, .themebtn:hover { transform: translateY(-2px); background: rgba(255,255,255,.16); }
+  .osbtn.active { background: var(--accent); border-color: var(--accent); color:#06222f; font-weight:700; }
+  .langbtn.active, .themebtn.active { background:#fff; color:#111; font-weight:700; }
+  .modesc { font-size:11.5px; opacity:.75; margin-top:10px; color:#fff; min-height:16px; }
+
+  /* ================= window ================= */
+  .win {
+    position: relative; z-index: 2;
+    max-width: 1000px; margin: 0 auto;
+    border-radius: var(--radius);
+    background: var(--glass-bg);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.35);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.35);
+    border: 1px solid var(--stroke);
+    box-shadow: 0 30px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.10);
+    color: var(--text);
+    overflow: hidden;
+    animation: winIn calc(.34s*var(--anim)) cubic-bezier(.2,.9,.25,1.05) both;
+    transform-origin: 50% 40%;
+  }
+  body.mode-win8 .win { backdrop-filter:none; -webkit-backdrop-filter:none; background:#1a2230; }
+  body.light.mode-win8 .win { background:#eef2f8; }
+  body.mode-win7 .win { background: rgba(120,180,235,.28); border-color: rgba(255,255,255,.45); box-shadow: 0 24px 70px rgba(0,20,60,.5), inset 0 0 0 1px rgba(255,255,255,.25), 0 0 40px rgba(90,160,230,.25); }
+  body.mode-win7.light .win { background: rgba(235,245,255,.5); }
+  @keyframes winIn { from { opacity:0; transform: scale(.96) translateY(14px);} to { opacity:1; transform:none; } }
+
+  /* aurora inside window */
+  .aurora { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+  .aurora i { position:absolute; border-radius:50%; filter: blur(46px); opacity:var(--aur, .14); }
+  .aurora .a1 { width:340px;height:340px; left:6%; top:-80px; background:var(--accent);
+    animation: drift1 calc(17s*var(--anim)) ease-in-out infinite alternate; }
+  .aurora .a2 { width:300px;height:300px; right:4%; bottom:-90px; background:#7a3ce0;
+    animation: drift2 calc(23s*var(--anim)) ease-in-out infinite alternate; }
+  body.mode-win8 .aurora { display:none; }
+  @keyframes drift1 { to { transform: translate(70px, 50px) scale(1.12);} }
+  @keyframes drift2 { to { transform: translate(-80px, -40px) scale(.9);} }
+
+  /* titlebar */
+  .titlebar { display:flex; align-items:center; gap:10px; height:46px; padding:0 8px 0 16px;
+    border-bottom:1px solid var(--stroke); position:relative; }
+  .titlebar .logo { width:18px;height:18px; flex:none; }
+  .titlebar .wtitle { font-size:12.5px; font-weight:600; flex:1; min-width: 0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+  .capbtn { width:40px;height:32px; display:grid; place-items:center; cursor:pointer; border-radius:8px;
+    color:var(--text); transition: background .14s; border:none; background:transparent; font-size:13px; }
+  .capbtn:hover { background: rgba(128,128,128,.25); }
+  .capbtn.close:hover { background:#e81123; color:#fff; }
+  .capbtn.lang, .capbtn.theme { width:auto; padding:0 10px; font-size:12px; gap:6px; display:flex; align-items:center;}
+
+  /* content */
+  .body { padding:16px 18px 14px; position:relative; }
+  .headcard { display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    background:var(--card); border:1px solid var(--stroke); border-radius: calc(var(--card-r) + 2px);
+    padding:14px 16px; }
+  .headcard .biglogo { width:38px;height:38px; }
+  .headcard .t1 { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .headcard h2 { font-size:20px; }
+  .badge { font-size:11px; font-weight:700; padding:3px 10px; border-radius:9px;
+    background: color-mix(in srgb, var(--accent) 24%, transparent); border:1px solid color-mix(in srgb, var(--accent) 45%, transparent); }
+  .headcard .tag { font-size:12px; color:var(--sub); margin-top:4px; }
+  .fwpill { margin-inline-start:auto; font-size:11.5px; font-weight:700; padding:5px 12px; border-radius:11px;
+    background: rgba(62,193,100,.16); color:#7be39b; border:1px solid rgba(62,193,100,.35); }
+  body.light .fwpill { color:#1e7a3c; }
+  .fwpill.off { background: rgba(229,72,77,.14); color:#ff9b9e; border-color: rgba(229,72,77,.4); }
+  body.light .fwpill.off { color:#b3242a; }
+
+  /* toolbar */
+  .toolbar { display:flex; gap:10px; margin-top:14px; flex-wrap:wrap; align-items:center; }
+  .search { flex:1; min-width:220px; display:flex; align-items:center; gap:8px; height:38px; padding:0 12px;
+    background: rgba(128,128,128,.14); border:1px solid var(--stroke); border-radius: var(--card-r); }
+  .search svg { flex:none; opacity:.6; }
+  .search input { flex:1; background:transparent; border:none; outline:none; color:var(--text); font:inherit; font-size:13px; }
+  .search input::placeholder { color:var(--sub); }
+  .btn { display:flex; align-items:center; gap:7px; cursor:pointer; padding:8px 13px; border-radius: var(--card-r);
+    background:var(--card); border:1px solid var(--stroke); color:var(--text); font:inherit; font-size:12.5px; font-weight:600;
+    transition: transform calc(.12s*var(--anim)), background .14s, border-color .14s; }
+  .btn:hover { transform: translateY(-2px); background: var(--card-hover); border-color: color-mix(in srgb, var(--accent) 60%, var(--stroke)); }
+  .btn:active { transform: translateY(0) scale(.97); }
+  .chips { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
+  .chip { cursor:pointer; font-size:11.5px; font-weight:600; padding:5px 13px; border-radius:11px;
+    border:1px solid var(--stroke); color:var(--sub); background:transparent; transition: all .14s; font-family:inherit; }
+  .chip:hover { color:var(--text); }
+  .chip.active { color:var(--text); background: color-mix(in srgb, var(--accent) 22%, transparent); border-color: var(--accent); }
+
+  /* rows */
+  .list { margin-top:12px; display:flex; flex-direction:column; gap:8px; min-height:340px; }
+  .row { display:flex; align-items:center; gap:12px; padding:10px 12px;
+    background:var(--card); border:1px solid var(--stroke); border-radius: var(--card-r);
+    opacity:0; transform: translateY(12px);
+    animation: rowIn calc(.3s*var(--anim)) cubic-bezier(.2,.8,.3,1) forwards; }
+  @keyframes rowIn { to { opacity:1; transform:none; } }
+  .row:hover { border-color: color-mix(in srgb, var(--accent) 70%, var(--stroke)); background: var(--card-hover); }
+  .row.leaving { animation: rowOut .18s ease forwards; }
+  @keyframes rowOut { to { opacity:0; transform: translateX(24px);} }
+  .appicon { width:34px;height:34px; flex:none; display:grid; place-items:center; font-size:19px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 30%, #222b), #1a2230);
+    border-radius:9px; }
+  .rinfo { flex:1; min-width:0; }
+  .rname { font-size:13.5px; font-weight:600; display:flex; gap:7px; align-items:center; flex-wrap:wrap; }
+  .rname .t { font-size:9px; font-weight:800; padding:2px 7px; border-radius:7px; }
+  .t.game { color:var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+  .t.run  { color:var(--ok); background: rgba(62,193,100,.15); }
+  .rpub { font-size:11px; color:var(--sub); margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .pill { font-size:10.5px; font-weight:800; padding:3px 10px; border-radius:10px; white-space:nowrap;
+    background: rgba(62,193,100,.15); color:#7be39b; transition: all calc(.25s*var(--anim)); }
+  body.light .pill { color:#1e7a3c; }
+  .pill.blocked { background: rgba(229,72,77,.16); color:#ff9b9e; }
+  body.light .pill.blocked { color:#b3242a; }
+  .pill.busy { background: rgba(128,128,128,.2); color:var(--sub); }
+
+  /* toggle switch */
+  .sw { position:relative; width:52px; height:28px; flex:none; cursor:pointer; direction:ltr; }
+  .sw input { position:absolute; opacity:0; inset:0; cursor:pointer; z-index:2; margin:0; }
+  .sw .track { position:absolute; inset:0; border-radius:14px; background:#3a4454; border:1px solid var(--stroke);
+    transition: background calc(.2s*var(--anim)); }
+  .sw .thumb { position:absolute; top:3px; left:3px; width:22px; height:22px; border-radius:50%; background:#fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,.4); transition: transform calc(.2s*var(--anim)) cubic-bezier(.3,1.4,.4,1), background .2s; }
+  .sw input:checked ~ .track { background: linear-gradient(90deg, var(--accent2), var(--accent)); }
+  .sw input:checked ~ .thumb { transform: translateX(24px); }
+  .sw:hover .thumb { transform: scale(1.08); }
+  .sw input:checked:hover ~ .thumb { transform: translateX(24px) scale(1.08); }
+  .sw.off-danger input:checked ~ .track { background: linear-gradient(90deg,#b3393e,#e5484d); }
+
+  /* footer */
+  .foot { display:flex; justify-content:space-between; gap:10px; padding:10px 18px;
+    border-top:1px solid var(--stroke); font-size:11.5px; color:var(--sub); }
+
+  /* toasts */
+  .toasts { position:fixed; z-index:50; inset-inline-end:20px; bottom:20px; display:flex; flex-direction:column; gap:8px; }
+  .toast { min-width:230px; max-width:330px; padding:11px 14px; border-radius:11px; font-size:12.5px; color:#fff;
+    background: rgba(18,24,34,.92); border:1px solid var(--accent); backdrop-filter: blur(10px);
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+    animation: tIn .22s cubic-bezier(.2,.9,.3,1.2) both; white-space:pre-line; }
+  .toast.err { border-color: var(--danger); }
+  .toast.out { animation: tOut .2s ease forwards; }
+  @keyframes tIn { from { opacity:0; transform: translateY(16px);} to { opacity:1; transform:none;} }
+  @keyframes tOut { to { opacity:0; transform: translateY(10px);} }
+
+  .note { max-width:1000px; margin:16px auto 0; color:rgba(255,255,255,.55); font-size:11px; z-index:2; position:relative; }
+</style>
+</head>
+<body class="mode-win11">
+  <div class="wall"><div class="g1"></div><div class="g2"></div><div class="g3"></div></div>
+
+  <div class="pagehead">
+    <h1 id="ph1">پیش‌نمایش طراحی رابط کاربری — برنامهٔ واقعی: NetGuard.exe (WPF، تک‌فایل)</h1>
+    <p id="ph2">حالت نمایش را عوض کنید تا ببینید روی هر ویندوز چه شکلی می‌شود. کلید هر سطر اینترنت همان برنامه را قطع/وصل می‌کند.</p>
+    <div class="osbar">
+      <button class="osbtn" data-os="win7">Windows 7 · Aero Glass</button>
+      <button class="osbtn" data-os="win8">Windows 8 / 8.1 · Flat</button>
+      <button class="osbtn" data-os="win10">Windows 10 · Acrylic</button>
+      <button class="osbtn active" data-os="win11">Windows 11 · Mica</button>
+    </div>
+    <div class="langbar" style="margin-top:10px">
+      <button class="langbtn active" id="btnFa">فارسی</button>
+      <button class="langbtn" id="btnEn">English</button>
+      <button class="themebtn" id="btnTheme">🌗 <span id="themeLabel">پوستهٔ تاریک</span></button>
+    </div>
+    <div class="modesc" id="modesc"></div>
+  </div>
+
+  <div class="win" id="win">
+    <div class="aurora"><i class="a1"></i><i class="a2"></i></div>
+
+    <div class="titlebar">
+      <svg class="logo" viewBox="0 0 24 24" fill="#4cc2ff"><path d="M12 2 20 5.5V11c0 5.6-3.3 9.6-8 11-4.7-1.4-8-5.4-8-11V5.5Z"/></svg>
+      <div class="wtitle" id="wtitle">نت‌گارد</div>
+      <button class="capbtn lang" id="capLang">EN</button>
+      <button class="capbtn theme" id="capTheme">🌙</button>
+      <button class="capbtn" id="capMin">─</button>
+      <button class="capbtn" id="capMax">▢</button>
+      <button class="capbtn close" id="capClose">✕</button>
+    </div>
+
+    <div class="body">
+      <div class="headcard">
+        <svg class="biglogo" viewBox="0 0 24 24" fill="url(#lg)"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4cc2ff"/><stop offset="1" stop-color="#0078d7"/></linearGradient></defs><path d="M12 2 20 5.5V11c0 5.6-3.3 9.6-8 11-4.7-1.4-8-5.4-8-11V5.5Z"/></svg>
+        <div>
+          <div class="t1"><h2 id="appName">نت‌گارد</h2><span class="badge" id="osBadge">Windows 11 | مایکا</span></div>
+          <div class="tag" id="tagline">اینترنتِ هر بازی یا برنامه را با یک کلید قطع و وصل کنید</div>
+        </div>
+        <div class="fwpill" id="fwpill">فایروال فعال است</div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15.8 15.8 21 21"/></svg>
+          <input id="q" placeholder="جست‌وجوی برنامه‌ها و بازی‌ها...">
+        </div>
+        <button class="btn" id="btnAdd">➕ <span>افزودن برنامه</span></button>
+        <button class="btn" id="btnRefresh">⟳ <span>بازخوانی</span></button>
+        <button class="btn" id="btnAll">🗑 <span>وصل کردن همه</span></button>
+      </div>
+
+      <div class="chips">
+        <button class="chip active" data-f="all">همه</button>
+        <button class="chip" data-f="game">بازی‌ها</button>
+        <button class="chip" data-f="run">در حال اجرا</button>
+        <button class="chip" data-f="blocked">قطع‌شده</button>
+      </div>
+
+      <div class="list" id="list"></div>
+    </div>
+
+    <div class="foot"><span id="footL"></span><span id="footR">NetGuard 1.0</span></div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+  <div class="note" id="note">این صفحه فقط شبیه‌سازِ طراحی است؛ خروجی واقعی برنامه با فایروال ویندوز کار می‌کند و روی ویندوز ۷ تا ۱۱ اجرا می‌شود.</div>
+
+<script>
+"use strict";
+// ---------- i18n ----------
+var I18N = {
+  fa: {
+    wtitle:"نت‌گارد", appName:"نت‌گارد",
+    tagline:"اینترنتِ هر بازی یا برنامه را با یک کلید قطع و وصل کنید",
+    search:"جست‌وجوی برنامه‌ها و بازی‌ها...", add:"افزودن برنامه", refresh:"بازخوانی", all:"وصل کردن همه",
+    fAll:"همه", fGame:"بازی‌ها", fRun:"در حال اجرا", fBlocked:"قطع‌شده",
+    fwOn:"فایروال فعال است", fwOff:"فایروال خاموش است",
+    on:"اینترنت: وصل", off:"اینترنت: قطع", partial:"قطعِ ناقص",
+    gameTag:"بازی", runTag:"در حال اجرا",
+    blocked1:"اینترنت این برنامه قطع شد:\n", unblocked1:"اینترنت این برنامه وصل شد:\n",
+    refreshed:"فهرست به‌روز شد", noresult:"موردی مطابق جست‌وجو پیدا نشد",
+    counts:"{0} برنامه | {1} قطع‌شده", themeDark:"پوستهٔ تاریک", themeLight:"پوستهٔ روشن",
+    ph1:"پیش‌نمایش طراحی رابط کاربری — برنامهٔ واقعی: NetGuard.exe (WPF، تک‌فایل)",
+    ph2:"حالت نمایش را عوض کنید تا ببینید روی هر ویندوز چه شکلی می‌شود. کلید هر سطر اینترنت همان برنامه را قطع/وصل می‌کند.",
+    note:"این صفحه فقط شبیه‌سازِ طراحی است؛ خروجی واقعی برنامه با فایروال ویندوز کار می‌کند و روی ویندوز ۷ تا ۱۱ اجرا می‌شود.",
+    win:{win7:"ویندوز ۷ — شیشهٔ ایروی واقعی (DWM Glass) با انیمیشن‌های نرم", win8:"ویندوز ۸/۸.۱ — طرح مسطح وفادار به سبک مترینو (بدون شیشه، واقعی)", win10:"ویندوز ۱۰ — اکریلیک/بلور پشت پنجره (WindowComposition)", win11:"ویندوز ۱۱ — پس‌زمینهٔ مایکا + گوشه‌های گرد + بیشترین انیمیشن"}
+  },
+  en: {
+    wtitle:"NetGuard", appName:"NetGuard",
+    tagline:"Cut or restore the internet of any game or app - with one switch",
+    search:"Search apps and games...", add:"Add program", refresh:"Refresh", all:"Unblock all",
+    fAll:"All", fGame:"Games", fRun:"Running", fBlocked:"Blocked",
+    fwOn:"Firewall active", fwOff:"Firewall is OFF",
+    on:"Internet: ON", off:"Internet: OFF", partial:"Partially blocked",
+    gameTag:"GAME", runTag:"RUNNING",
+    blocked1:"Internet blocked for:\n", unblocked1:"Internet restored for:\n",
+    refreshed:"List refreshed", noresult:"Nothing matches your search",
+    counts:"{0} apps | {1} blocked", themeDark:"Dark theme", themeLight:"Light theme",
+    ph1:"UI design preview - the real app is NetGuard.exe (WPF, single file)",
+    ph2:"Switch the display mode to see how it adapts per Windows. The switch on each row cuts/restores that app's internet.",
+    note:"This page is a design simulator only; the real app works through Windows Firewall and runs on Windows 7 through 11.",
+    win:{win7:"Windows 7 - real DWM Aero Glass with soft animations", win8:"Windows 8/8.1 - authentic flat Metro styling (glass was removed in Win8)", win10:"Windows 10 - acrylic/blur-behind window composition", win11:"Windows 11 - Mica backdrop + rounded corners + full animation set"}
+  }
+};
+var lang = "fa";
+function T(k){ return I18N[lang][k]; }
+function faNum(s){ if(lang!=="fa") return String(s); return String(s).replace(/[0-9]/g, function(d){ return "۰۱۲۳۴۵۶۷۸۹"[+d]; }); }
+
+// ---------- data ----------
+var APPS = [
+  { n:"Google Chrome",       p:"Google LLC",            i:"🌐", run:true,  on:true  },
+  { n:"Steam",               p:"Valve Corporation",     i:"🎮", run:true,  on:true  },
+  { n:"EA app",              p:"Electronic Arts",       i:"🕹️", game:true, on:true },
+  { n:"Fortnite",            p:"Epic Games",            i:"🪂", game:true, on:true  },
+  { n:"Telegram Desktop",    p:"Telegram FZ-LLC",       i:"✈️", run:true,  on:true  },
+  { n:"Visual Studio Code",  p:"Microsoft",             i:"🧩", run:false, on:true  },
+  { n:"Spotify",             p:"Spotify AB",            i:"🎵", run:false, on:true  },
+  { n:"Zoom",                p:"Zoom Video Comm.",      i:"📹", run:false, on:true  },
+  { n:"Call of Duty HQ",     p:"Activision",            i:"🎯", game:true, on:false },
+  { n:lang==="fa"?"نیم‌باز/برنامهٔ نمونه":"Sample Game X", p:"Sample Studio", i:"🎲", game:true, on:true }
+];
+APPS[9].n = "Sample Game X";
+
+var state = APPS.map(function(a){ return { a:a, on:a.on, busy:false }; });
+
+// ---------- rendering ----------
+var filter = "all", query = "";
+function pillHtml(s){
+  if(s.busy) return '<span class="pill busy">...</span>';
+  return s.on ? '<span class="pill">'+T("on")+'</span>' : '<span class="pill blocked">'+T("off")+'</span>';
+}
+function rowHtml(s, idx){
+  var tags = "";
+  if(s.a.game) tags += '<span class="t game">'+T("gameTag")+'</span>';
+  if(s.a.run)  tags += '<span class="t run">'+T("runTag")+'</span>';
+  return '<div class="row" style="animation-delay:'+Math.min(idx*45,400)+'ms" data-i="'+idx+'">'+
+    '<div class="appicon">'+s.a.i+'</div>'+
+    '<div class="rinfo"><div class="rname">'+s.a.n+tags+'</div><div class="rpub">'+s.a.p+'</div></div>'+
+    '<div class="pillslot">'+pillHtml(s)+'</div>'+
+    '<label class="sw'+(state.on?'':'')+'"><input type="checkbox" '+(s.on?"checked":"")+'><span class="track"></span><span class="thumb"></span></label>'+
+  '</div>';
+}
+function visible(){
+  var out=[];
+  for(var i=0;i<state.length;i++){
+    var s=state[i];
+    if(filter==="game" && !s.a.game) continue;
+    if(filter==="run"  && !s.a.run)  continue;
+    if(filter==="blocked" && s.on)   continue;
+    var q=query.trim().toLowerCase();
+    if(q && s.a.n.toLowerCase().indexOf(q)<0 && s.a.p.toLowerCase().indexOf(q)<0) continue;
+    out.push(s);
+  }
+  return out;
+}
+function render(){
+  var vis = visible(), html = "";
+  for(var i=0;i<vis.length;i++) html += rowHtml(vis[i], i);
+  document.getElementById("list").innerHTML = html || "";
+  if(!vis.length) toast(T("noresult"), false);
+  bindRows();
+  updateFoot();
+}
+function updateFoot(){
+  var blocked=0; for(var i=0;i<state.length;i++) if(!state[i].on) blocked++;
+  document.getElementById("footL").textContent =
+    T("counts").replace("{0}", faNum(visible().length)).replace("{1}", faNum(blocked));
+}
+
+// ---------- toggle wiring (one-click, no double fire) ----------
+function bindRows(){
+  var rows = document.querySelectorAll(".row");
+  rows.forEach(function(row){
+    var idx = +row.getAttribute("data-i");
+    var s = state[idx];
+    var input = row.querySelector("input");
+    input.addEventListener("change", function(){
+      if(s.busy){ input.checked = s.on; return; }   // one-click safety
+      s.busy = true;
+      row.querySelector(".pillslot").innerHTML = '<span class="pill busy">...</span>';
+      // simulate firewall latency (the real app calls Windows Firewall COM)
+      setTimeout(function(){
+        s.on = input.checked; s.busy = false;
+        row.querySelector(".pillslot").innerHTML = pillHtml(s);
+        toast((s.on?T("unblocked1"):T("blocked1"))+s.a.n, !s.on);
+        updateFoot();
+      }, 420);
+    });
+  });
+}
+
+// ---------- toasts ----------
+function toast(msg, danger){
+  var host = document.getElementById("toasts");
+  var el = document.createElement("div");
+  el.className = "toast"+(danger?" err":"");
+  el.textContent = msg;
+  host.appendChild(el);
+  while(host.children.length>3) host.removeChild(host.firstChild);
+  setTimeout(function(){ el.classList.add("out"); setTimeout(function(){ el.remove(); }, 220); }, 3000);
+}
+
+// ---------- OS modes ----------
+var MODES = {
+  win7:  { radius:"6px",  card:"4px",  blur:"10px", anim:"1.05", aur:".10", ac:"#5aa7e8", ac2:"#3b6fb5" },
+  win8:  { radius:"0px",  card:"0px",  blur:"0px",  anim:"0.72", aur:"0",   ac:"#1ba1e2", ac2:"#0072bc" },
+  win10: { radius:"8px",  card:"8px",  blur:"14px", anim:"1",    aur:".14", ac:"#0078d7", ac2:"#005a9e" },
+  win11: { radius:"12px", card:"12px", blur:"18px", anim:"1",    aur:".16", ac:"#4cc2ff", ac2:"#0078d4" }
+};
+function setMode(m){
+  document.querySelectorAll(".osbtn").forEach(function(b){ b.classList.toggle("active", b.getAttribute("data-os")===m); });
+  document.body.classList.remove("mode-win7","mode-win8","mode-win10","mode-win11");
+  document.body.classList.add("mode-"+m);
+  var c = MODES[m], r = document.documentElement.style;
+  r.setProperty("--radius", c.radius); r.setProperty("--card-r", c.card);
+  r.setProperty("--anim", c.anim); r.setProperty("--aur", c.aur);
+  r.setProperty("--accent", c.ac); r.setProperty("--accent2", c.ac2);
+  document.getElementById("modesc").textContent = T("win")[m];
+  document.getElementById("osBadge").textContent =
+    (m==="win7"?"Windows 7":m==="win8"?"Windows 8.1":m==="win10"?"Windows 10":"Windows 11")
+    + "  |  " + (lang==="fa"
+      ? {win7:"شیشهٔ ایرو",win8:"مسطح",win10:"اکریلیک",win11:"مایکا"}[m]
+      : {win7:"Aero Glass",win8:"Flat",win10:"Acrylic",win11:"Mica"}[m]);
+  // replay window entrance
+  var w = document.getElementById("win");
+  w.style.animation="none"; void w.offsetWidth; w.style.animation="";
+}
+document.querySelectorAll(".osbtn").forEach(function(b){
+  b.addEventListener("click", function(){ setMode(b.getAttribute("data-os")); });
+});
+
+// ---------- language ----------
+function applyLang(l){
+  lang = l;
+  document.documentElement.lang = l;
+  document.documentElement.dir = (l==="fa" ? "rtl" : "ltr");
+  document.getElementById("btnFa").classList.toggle("active", l==="fa");
+  document.getElementById("btnEn").classList.toggle("active", l==="en");
+  document.getElementById("capLang").textContent = (l==="fa" ? "EN" : "فا");
+  var t = I18N[l];
+  document.getElementById("ph1").textContent = t.ph1;
+  document.getElementById("ph2").textContent = t.ph2;
+  document.getElementById("note").textContent = t.note;
+  document.getElementById("wtitle").textContent = t.wtitle;
+  document.getElementById("appName").textContent = t.appName;
+  document.getElementById("tagline").textContent = t.tagline;
+  document.getElementById("fwpill").textContent = t.fwOn;
+  document.getElementById("q").placeholder = t.search;
+  document.getElementById("btnAdd").querySelector("span").textContent = t.add;
+  document.getElementById("btnRefresh").querySelector("span").textContent = t.refresh;
+  document.getElementById("btnAll").querySelector("span").textContent = t.all;
+  document.getElementById("themeLabel").textContent = (document.body.classList.contains("light") ? t.themeLight : t.themeDark);
+  var chips = document.querySelectorAll(".chip");
+  chips[0].textContent=t.fAll; chips[1].textContent=t.fGame; chips[2].textContent=t.fRun; chips[3].textContent=t.fBlocked;
+  render();
+  var activeOs = document.querySelector(".osbtn.active");
+  if(activeOs) setMode(activeOs.getAttribute("data-os"));
+}
+document.getElementById("btnFa").addEventListener("click", function(){ applyLang("fa"); });
+document.getElementById("btnEn").addEventListener("click", function(){ applyLang("en"); });
+document.getElementById("capLang").addEventListener("click", function(){ applyLang(lang==="fa"?"en":"fa"); });
+
+// ---------- theme ----------
+function toggleTheme(){
+  var light = document.body.classList.toggle("light");
+  document.getElementById("capTheme").textContent = light ? "☀️" : "🌙";
+  document.getElementById("themeLabel").textContent = (light ? I18N[lang].themeLight : I18N[lang].themeDark);
+}
+document.getElementById("btnTheme").addEventListener("click", toggleTheme);
+document.getElementById("capTheme").addEventListener("click", toggleTheme);
+
+// ---------- toolbar ----------
+document.getElementById("q").addEventListener("input", function(e){ query = e.target.value; render(); });
+document.querySelectorAll(".chip").forEach(function(c){
+  c.addEventListener("click", function(){
+    document.querySelectorAll(".chip").forEach(function(x){ x.classList.remove("active"); });
+    c.classList.add("active"); filter = c.getAttribute("data-f"); render();
+  });
+});
+document.getElementById("btnRefresh").addEventListener("click", function(){
+  var list=document.getElementById("list");
+  list.style.opacity="0.2";
+  setTimeout(function(){ render(); list.style.transition="opacity .25s"; list.style.opacity="1"; toast(T("refreshed"), false); }, 250);
+});
+document.getElementById("btnAll").addEventListener("click", function(){
+  for(var i=0;i<state.length;i++) state[i].on = true;
+  render(); toast(lang==="fa" ? "همهٔ قانون‌های نت‌گارد حذف شد" : "All NetGuard rules removed", false);
+});
+document.getElementById("btnAdd").addEventListener("click", function(){
+  var name = lang==="fa" ? "برنامهٔ دستی (نمونه)" : "Manual program (sample)";
+  state.push({ a:{ n:name, p:lang==="fa"?"انتخاب‌شده توسط شما":"Picked by you", i:"📁", run:false, on:true }, on:true, busy:false });
+  render();
+});
+document.getElementById("capClose").addEventListener("click", function(){
+  var w=document.getElementById("win");
+  w.style.transition="transform .2s ease, opacity .2s ease";
+  w.style.transform="scale(.96)"; w.style.opacity="0";
+  setTimeout(function(){ w.style.transform=""; w.style.opacity=""; w.style.transition=""; toast(lang==="fa"?"در برنامهٔ واقعی پنجره بسته می‌شود ✕":"In the real app the window closes ✕", false); }, 260);
+});
+document.getElementById("capMin").addEventListener("click", function(){ toast(lang==="fa"?"کمینه شد (نمایشی)":"Minimized (demo)", false); });
+document.getElementById("capMax").addEventListener("click", function(){
+  var w=document.getElementById("win"); w.style.transition="all .22s ease";
+  w.style.maxWidth = (w.style.maxWidth==="100%" ? "1000px" : "100%");
+});
+
+// ---------- boot ----------
+applyLang("fa");
+</script>
+</body>
+</html>
